@@ -1,0 +1,44 @@
+name: Build Compoblocks
+
+on:
+  push:
+    branches: [main, 'development/**']
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '25'
+          cache: maven
+      - name: Test and package
+        run: mvn --batch-mode --no-transfer-progress clean verify
+      - name: Check plugin contents
+        run: bash scripts/check-jar.sh
+      - name: Upload test reports
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: junit-reports
+          path: core/target/surefire-reports/TEST-*.xml
+          if-no-files-found: warn
+          retention-days: 14
+      - name: Upload plugin
+        uses: actions/upload-artifact@v7
+        with:
+          name: Compoblocks
+          path: paper/target/Compoblocks.jar
+          if-no-files-found: error
+          retention-days: 14

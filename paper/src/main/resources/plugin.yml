@@ -1,0 +1,16 @@
+name: Compoblocks
+version: '${project.version}'
+main: com.compoblocks.paper.CompoblocksPlugin
+api-version: '26.2'
+authors: [dormantala]
+description: Двухэтапная головоломка Compoblocks
+commands:
+  compoblocks:
+    description: Показать версию Compoblocks
+    usage: /compoblocks [version]
+    aliases: [cb]
+    permission: compoblocks.version
+permissions:
+  compoblocks.version:
+    description: Просмотр версии плагина
+    default: true
