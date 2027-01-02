@@ -6,7 +6,8 @@ entries=$(unzip -Z1 "$jar")
 for required in plugin.yml com/compoblocks/paper/CompoblocksPlugin.class com/compoblocks/core/grid/StepResolver.class com/compoblocks/core/grid/Simulation.class \
     com/compoblocks/core/editor/Workshop.class com/compoblocks/paper/Sandbox.class com/compoblocks/paper/Palette.class \
     com/compoblocks/core/grid/MagneticField.class com/compoblocks/paper/MagnetEffects.class \
-    com/compoblocks/core/grid/Connections.class com/compoblocks/paper/ContactEffects.class; do
+    com/compoblocks/core/grid/Connections.class com/compoblocks/paper/ContactEffects.class \
+    com/compoblocks/paper/TemplatePlacement.class; do
     if ! grep -Fxq "$required" <<<"$entries"; then
         echo "Missing $required in $jar" >&2
         exit 1

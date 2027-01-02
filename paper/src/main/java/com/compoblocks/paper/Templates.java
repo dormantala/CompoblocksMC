@@ -8,16 +8,21 @@ import net.kyori.adventure.text.format.TextColor;
 import net.kyori.adventure.text.format.TextDecoration;
 import org.bukkit.Material;
 import org.bukkit.NamespacedKey;
+import org.bukkit.block.Lectern;
 import org.bukkit.entity.Player;
 import org.bukkit.inventory.ItemStack;
+import org.bukkit.inventory.meta.BlockStateMeta;
 import org.bukkit.inventory.meta.WritableBookMeta;
 import org.bukkit.persistence.PersistentDataType;
 import org.bukkit.plugin.Plugin;
 
 final class Templates {
     private final NamespacedKey key;
+    private final Plugin plugin;
+    private boolean warned;
 
     Templates(Plugin plugin) {
+        this.plugin = plugin;
         key = new NamespacedKey(plugin, "template");
     }
 
@@ -73,6 +78,25 @@ final class Templates {
         var meta = stack.getItemMeta();
         meta.getPersistentDataContainer().set(key, PersistentDataType.STRING, marker.page());
         stack.setItemMeta(meta);
+        // Embed the book before handing out the item. The original template also
+        // survives servers that strip block entity data during placement.
+        try {
+            if (stack.getItemMeta() instanceof BlockStateMeta state && state.getBlockState() instanceof Lectern tile) {
+                tile.getSnapshotInventory().setItem(0, book(marker));
+                state.setBlockState(tile);
+                stack.setItemMeta(state);
+            }
+        } catch (RuntimeException ex) {
+            if (!warned) {
+                warned = true;
+                plugin.getLogger().log(java.util.logging.Level.WARNING,
+                        "Не удалось вложить книгу в предмет. Заполню кафедру после установки.", ex);
+            }
+        }
+        if (!marker.page().equals(page(stack))) {
+            player.sendMessage("Не удалось сохранить данные шаблона. Кафедра не выдана.");
+            return;
+        }
         stack.setAmount(count);
         inventory.setItem(slot, stack);
     }
@@ -82,10 +106,18 @@ final class Templates {
         return item.getItemMeta().getPersistentDataContainer().get(key, PersistentDataType.STRING);
     }
 
-    static ItemStack book(Marker marker) {
+    boolean matches(ItemStack book, Marker marker) {
+        if (book == null || book.getType() != Material.WRITABLE_BOOK
+                || !(book.getItemMeta() instanceof WritableBookMeta meta)) return false;
+        return meta.getPageCount() == 1 && marker.page().equals(meta.getPage(1))
+                && marker.page().equals(meta.getPersistentDataContainer().get(key, PersistentDataType.STRING));
+    }
+
+    ItemStack book(Marker marker) {
         var item = new ItemStack(Material.WRITABLE_BOOK);
         var meta = (WritableBookMeta) item.getItemMeta();
         meta.addPage(marker.page());
+        meta.getPersistentDataContainer().set(key, PersistentDataType.STRING, marker.page());
         item.setItemMeta(meta);
         return item;
     }

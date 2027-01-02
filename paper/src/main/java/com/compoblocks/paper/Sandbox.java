@@ -1,32 +1,25 @@
 package com.compoblocks.paper;
 
 import com.compoblocks.core.editor.Marker;
-import com.compoblocks.core.grid.Cell;
 import java.util.*;
 import org.bukkit.*;
 import org.bukkit.block.Block;
 import org.bukkit.block.Lectern;
 import org.bukkit.entity.Player;
 import org.bukkit.event.*;
-import org.bukkit.event.block.BlockPlaceEvent;
 import org.bukkit.event.entity.*;
 import org.bukkit.event.player.PlayerQuitEvent;
 import org.bukkit.event.world.WorldUnloadEvent;
 import org.bukkit.inventory.meta.WritableBookMeta;
-import org.bukkit.persistence.PersistentDataType;
 import org.bukkit.plugin.Plugin;
 
 final class Sandbox implements Listener, Runnable {
     private final Map<World, WorldScene> scenes = new HashMap<>();
     private final Set<UUID> held = new HashSet<>();
-    private final Plugin plugin;
-    private final NamespacedKey pending;
     final Palette palette;
     private int ticks;
 
     Sandbox(Plugin plugin) {
-        this.plugin = plugin;
-        this.pending = new NamespacedKey(plugin, "pending");
         this.palette = new Palette(plugin, this);
     }
 
@@ -53,75 +46,9 @@ final class Sandbox implements Listener, Runnable {
         }
     }
 
-    @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
-    public void validate(BlockPlaceEvent event) {
-        if (!event.canBuild()) return;
-        Block block = event.getBlockPlaced();
-        WorldScene scene = scenes.get(block.getWorld());
-        if (scene != null && scene.occupied(cell(block))) {
-            event.setCancelled(true);
-            return;
-        }
-        String page = palette.templates.page(event.getItemInHand());
-        if (page == null) return;
-        Player p = event.getPlayer();
-        try {
-            if (!p.hasPermission(Palette.PERMISSION)) throw new IllegalArgumentException("Нет права на редактор.");
-            Marker marker = Marker.parse(page);
-            if (palette.of(p).instant && (!event.getBlockReplacedState().getType().isAir()
-                    || !marker.playable() || scene != null && !scene.available(cell(block), marker.group()))) {
-                throw new IllegalArgumentException("Instant требует обычный блок или магнит, свободную клетку и группу в покое.");
-            }
-        } catch (IllegalArgumentException ex) {
-            event.setCancelled(true);
-            p.sendMessage(ex.getMessage());
-        }
+    void registerPlacement(Plugin plugin) {
+        plugin.getServer().getPluginManager().registerEvents(new TemplatePlacement(plugin, palette, scenes), plugin);
     }
-
-    @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
-    public void placed(BlockPlaceEvent event) {
-        if (!event.canBuild()) return;
-        String page = palette.templates.page(event.getItemInHand());
-        if (page == null || !(event.getBlockPlaced().getState() instanceof Lectern tile)) return;
-        Player p = event.getPlayer();
-        if (!p.hasPermission(Palette.PERMISSION)) return;
-        Marker marker = Marker.parse(page);
-        boolean instant = palette.of(p).instant && marker.playable();
-        String token = UUID.randomUUID().toString();
-        tile.getPersistentDataContainer().set(pending, PersistentDataType.STRING, token);
-        if (!tile.update(false, false)) return;
-        Block block = tile.getBlock();
-        Bukkit.getScheduler().runTask(plugin, () -> {
-            if (event.isCancelled() || !event.canBuild() || !block.getWorld().isChunkLoaded(block.getX() >> 4, block.getZ() >> 4)
-                    || !(block.getState() instanceof Lectern current)
-                    || !token.equals(current.getPersistentDataContainer().get(pending, PersistentDataType.STRING))
-                    || !current.getInventory().isEmpty()) return;
-            if (instant && p.isOnline() && p.hasPermission(Palette.PERMISSION)) {
-                WorldScene scene = scenes.computeIfAbsent(block.getWorld(), WorldScene::new);
-                Cell c = cell(block);
-                if (scene.available(c, marker.group())) {
-                    block.setType(Material.AIR, false);
-                    try {
-                        scene.add(c, marker);
-                        if (marker.group() != palette.of(p).group) p.sendMessage("Для управления /cb group " + marker.group());
-                        return;
-                    } catch (IllegalArgumentException ex) {
-                        current.update(true, false);
-                        p.sendMessage("Не удалось добавить блок. " + ex.getMessage());
-                    }
-                }
-                p.sendMessage("Клетка или группа занята. Оставлена кафедра.");
-            }
-            current.getPersistentDataContainer().remove(pending);
-            var data = (org.bukkit.block.data.type.Lectern) current.getBlockData();
-            data.setHasBook(true);
-            current.setBlockData(data);
-            current.getSnapshotInventory().setItem(0, Templates.book(marker));
-            current.update(false, false);
-        });
-    }
-
-    private Cell cell(Block block) { return new Cell(block.getX(), block.getY(), block.getZ()); }
 
     void inspect(Player p) {
         Block block = p.getTargetBlockExact(6);
@@ -131,8 +58,17 @@ final class Sandbox implements Listener, Runnable {
                 p.sendMessage(Marker.parse(meta.getPage(1)).page());
                 return;
             }
+            p.sendMessage("В этой кафедре нет заполненной книги. Возьмите новый шаблон в /cb props.");
+            return;
         }
-        p.sendMessage("Наведитесь на кафедру с книгой [prop].");
+        String page = palette.templates.page(p.getInventory().getItemInMainHand());
+        if (page != null) {
+            Marker marker = Marker.parse(page);
+            p.sendMessage("В руке · " + (palette.of(p).instant ? "Instant" : "Marker")
+                    + (marker.playable() ? "" : " · доступен только Marker") + "\n" + marker.page());
+            return;
+        }
+        p.sendMessage("Наведитесь на кафедру с книгой [prop] или возьмите шаблон в основную руку.");
     }
 
     @EventHandler(ignoreCancelled = true)

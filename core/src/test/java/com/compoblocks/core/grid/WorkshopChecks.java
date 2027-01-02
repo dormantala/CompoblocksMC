@@ -14,7 +14,16 @@ public final class WorkshopChecks {
         for (String type : Marker.BLOCKS) {
             for (String option : List.of("default","horizontal","vertical","rotator")) {
                 Marker marker = new Marker(type, 3, option);
-                check(Marker.parse(marker.page()).equals(marker));
+                Marker fromItem = Marker.parse(marker.page());
+                check(fromItem.equals(marker));
+                check(fromItem.playable() == !option.equals("rotator"));
+                if (fromItem.playable()) {
+                    var scene = new Workshop(new Terrain(Set.of(at(0).below()), Set.of()));
+                    check(scene.canAdd(at(0)));
+                    scene.add(at(0), fromItem);
+                    check(scene.occupied(at(0)) && !scene.canAdd(at(0)));
+                    check(scene.marker(1).equals(marker) && !scene.moving());
+                }
             }
         }
         for (String type : Marker.FLOOR) {
@@ -50,6 +59,7 @@ public final class WorkshopChecks {
             int id = reverse ? 2 : 1;
             check(!board.push(3-id, Direction.EAST));
             check(board.push(id, Direction.EAST));
+            check(!board.canAdd(at(7)));
             check(board.occupied(at(1)) && board.occupied(at(0)));
             check(!board.push(id, Direction.WEST));
             for (int tick = 0; tick < 8; tick++) {
@@ -57,6 +67,7 @@ public final class WorkshopChecks {
                 board.tick();
             }
             check(!board.moving() && board.occupied(at(4)) && board.occupied(at(5)));
+            check(!board.canAdd(at(0)) && board.canAdd(at(7)));
             check(!board.push(id, Direction.EAST));
             walls.add(at(0));
             try { board.restore(true); throw new AssertionError(); }

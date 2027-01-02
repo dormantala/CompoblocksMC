@@ -94,9 +94,13 @@ final class WorldScene {
 
     boolean occupied(Cell c) { return groups.values().stream().anyMatch(g -> g.board.occupied(c)); }
 
-    boolean available(Cell c, int number) {
+    String placementProblem(Cell c, int number) {
+        if (occupied(c)) return "Клетка занята блоком или его перемещением.";
         Group g = groups.get(number);
-        return !occupied(c) && (g == null || g.board.canAdd(c));
+        if (g == null) return null;
+        if (g.board.moving()) return "Группа " + number + " ещё движется. Дождитесь остановки.";
+        if (!g.board.canAdd(c)) return "Эта клетка группы " + number + " зарезервирована для Reset.";
+        return null;
     }
 
     void add(Cell c, Marker marker) {

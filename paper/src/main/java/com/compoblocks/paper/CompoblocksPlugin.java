@@ -15,6 +15,7 @@ public final class CompoblocksPlugin extends JavaPlugin {
         command.setTabCompleter(handler);
         var manager = getServer().getPluginManager();
         manager.registerEvents(sandbox, this);
+        sandbox.registerPlacement(this);
         manager.registerEvents(sandbox.palette, this);
         getServer().getScheduler().runTaskTimer(this, sandbox, 1, 1);
     }
