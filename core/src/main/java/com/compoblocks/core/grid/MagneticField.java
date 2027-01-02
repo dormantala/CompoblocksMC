@@ -29,7 +29,8 @@ public final class MagneticField {
 
     private MagneticField() {}
 
-    static Scan scan(TerrainView terrain, Map<Integer, Assembly> bodies, Map<Integer, Axis> magnets,
+    static Scan scan(TerrainView terrain, Map<Integer, Assembly> bodies, Connections links,
+                     Map<Integer, Axis> magnets,
                      Set<Integer> excluded, Set<Integer> inTransit, Map<Integer, Pull> previous) {
         if (magnets.isEmpty()) return EMPTY;
         Map<Cell, Integer> index = new HashMap<>();
@@ -37,12 +38,13 @@ public final class MagneticField {
         Map<Integer, List<Pull>> candidates = new HashMap<>();
         var beams = new ArrayList<Beam>();
         var contacts = new HashSet<Contact>();
-        magnets.forEach((source, axis) -> {
-            if (excluded.contains(source) || inTransit.contains(source) || !bodies.containsKey(source)) return;
+        magnets.forEach((part, axis) -> {
+            int source = links.root(part);
+            if (excluded.contains(source) || inTransit.contains(source) || !bodies.containsKey(part)) return;
             Pull prior = previous.get(source);
             Pull partner = prior == null ? null : previous.get(prior.source());
             boolean reciprocal = partner != null && partner.source() == source;
-            Cell origin = bodies.get(source).anchor();
+            Cell origin = bodies.get(part).anchor();
             for (Direction direction : axis.directions) {
                 // In transit a pair may maintain only its mutual contact.
                 if (reciprocal && direction != prior.direction()) continue;
@@ -51,11 +53,12 @@ public final class MagneticField {
                 for (int i = 1; i <= RANGE; i++) {
                     cursor = cursor.next(direction);
                     if (terrain.solid(cursor)) break;
-                    Integer target = index.get(cursor);
-                    if (target != null) {
-                        if (!target.equals(source) && !excluded.contains(target)
+                    Integer hit = index.get(cursor);
+                    if (hit != null) {
+                        int target = links.root(hit);
+                        if (target != source && !excluded.contains(target)
                                 && (!reciprocal || prior.source() == target)) {
-                            contacts.add(new Contact(source, target));
+                            contacts.add(new Contact(part, hit));
                             candidates.computeIfAbsent(target, k -> new ArrayList<>())
                                     .add(new Pull(source, direction.opposite()));
                         }
@@ -63,7 +66,7 @@ public final class MagneticField {
                     }
                     length++;
                 }
-                if (!reciprocal && length > 0) beams.add(new Beam(source, origin, direction, Math.min(VISIBLE, length)));
+                if (!reciprocal && length > 0) beams.add(new Beam(part, origin, direction, Math.min(VISIBLE, length)));
             }
         });
         Map<Integer, Pull> pulls = new HashMap<>();
@@ -71,11 +74,14 @@ public final class MagneticField {
             var net = options.stream().filter(p -> options.stream()
                     .noneMatch(other -> other.direction() == p.direction().opposite())).toList();
             Pull old = previous.get(id);
-            if (old != null && net.size() > 1) {
+            if (old != null && net.stream().map(Pull::direction).distinct().count() > 1) {
                 // A perpendicular beam takes over only from an existing pull.
                 net = net.stream().filter(p -> p.direction().perpendicular(old.direction())).toList();
             }
-            if (net.size() == 1) pulls.put(id, net.getFirst());
+            // Several aligned beams on different parts produce one translation.
+            if (net.stream().map(Pull::direction).distinct().count() == 1) {
+                pulls.put(id, net.stream().min(Comparator.comparingInt(Pull::source)).orElseThrow());
+            }
         });
         return new Scan(Map.copyOf(pulls), Set.copyOf(contacts), List.copyOf(beams));
     }

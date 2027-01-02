@@ -8,8 +8,8 @@ import java.util.Objects;
 import java.util.Set;
 
 /**
- * One synchronous physical scene. The caller supplies already formed rigid bodies
- * and validated horizontal impulses. No timers or server entities live here.
+ * One synchronous physical scene. Movement and gravity operate on component roots.
+ * Positions and modifiers are always addressed by stable part IDs.
  */
 public final class Simulation {
     public static final int DEFAULT_TICKS_PER_CELL = 2;
@@ -19,6 +19,8 @@ public final class Simulation {
     private final int ticksPerCell;
     private final int fallLimit;
     private final Map<Integer, Assembly> bodies;
+    private final Set<Integer> magenta;
+    private Connections links;
     private final Set<Integer> submerged = new HashSet<>();
     private final Map<Integer, Integer> fallDepth = new HashMap<>();
     private final Map<Cell, Integer> phantoms = new HashMap<>();
@@ -36,15 +38,21 @@ public final class Simulation {
     }
 
     public Simulation(TerrainView terrain, Map<Integer, Assembly> initial, int ticksPerCell, int fallLimit) {
-        this(terrain, initial, ticksPerCell, fallLimit, Map.of());
+        this(terrain, initial, ticksPerCell, fallLimit, Map.of(), Set.of());
     }
 
     public Simulation(TerrainView terrain, Map<Integer, Assembly> initial, Map<Integer, MagneticField.Axis> magnets) {
-        this(terrain, initial, DEFAULT_TICKS_PER_CELL, DEFAULT_FALL_LIMIT, magnets);
+        this(terrain, initial, magnets, Set.of());
+    }
+
+    public Simulation(TerrainView terrain, Map<Integer, Assembly> initial,
+                      Map<Integer, MagneticField.Axis> magnets, Set<Integer> magenta) {
+        this(terrain, initial, DEFAULT_TICKS_PER_CELL, DEFAULT_FALL_LIMIT, magnets, magenta);
     }
 
     private Simulation(TerrainView terrain, Map<Integer, Assembly> initial, int ticksPerCell,
-                       int fallLimit, Map<Integer, MagneticField.Axis> magnets) {
+                       int fallLimit, Map<Integer, MagneticField.Axis> magnets, Set<Integer> magenta) {
+        this.magenta = Set.copyOf(magenta);
         this.magnets = Map.copyOf(magnets);
         if (ticksPerCell < 1 || fallLimit < 1) {
             throw new IllegalArgumentException("Expected positive ticks per cell and fall limit");
@@ -62,6 +70,7 @@ public final class Simulation {
                 if (!occupied.add(cell)) throw new IllegalArgumentException("Overlapping bodies at " + cell);
             }
         }
+        links = new Connections(bodies, this.magenta);
         applyTerrain(terrain);
     }
 
@@ -92,14 +101,30 @@ public final class Simulation {
             throw new IllegalArgumentException("Unknown assembly");
         }
         if (requested.entrySet().stream().anyMatch(e -> !allows(e.getKey(), e.getValue()))) return;
-        plan(requested, Map.of(), true);
+        plan(links.combine(links, requested), Map.of(), true);
+    }
+
+    public Set<Connections.Joint> joints() { return links.joints(); }
+
+    /** Preview the entire batch so a blocked Purple cannot launch a remote part. */
+    public boolean canLaunch(int source, Map<Integer, Direction> impulses) {
+        if (isMoving() || !impulses.containsKey(source) || !bodies.keySet().containsAll(impulses.keySet())) return false;
+        var requested = links.combine(links, impulses);
+        var occupied = new HashSet<Cell>();
+        bodies.values().forEach(b -> occupied.addAll(b.cells()));
+        for (int id : requested.keySet()) {
+            if (!allows(id, requested.get(id))) return false;
+        }
+        var moves = resolve(occupied, requested).moves();
+        return moves.containsKey(bodies.get(source).anchor());
     }
 
     public boolean allows(int id, Direction direction) {
+        id = links.root(id);
         var force = field.pulls().get(id);
         if (force == null || direction.perpendicular(force.direction())) return true;
         if (direction != force.direction()) return false;
-        return !locks.contains(bodies.get(id).anchor().next(direction));
+        return links.shapes().get(id).cells().stream().noneMatch(c -> locks.contains(c.next(direction)));
     }
 
     public Set<Cell> locks() { return locks; }
@@ -117,8 +142,13 @@ public final class Simulation {
         return Map.copyOf(bodies);
     }
 
+    public boolean submerged(int id) { return submerged.contains(links.root(id)); }
+
     public Set<Integer> submerged() {
-        return Set.copyOf(submerged);
+        if (submerged.isEmpty()) return Set.of();
+        var wet = new HashSet<Integer>();
+        for (int id : bodies.keySet()) if (submerged.contains(links.root(id))) wet.add(id);
+        return Set.copyOf(wet);
     }
 
     public boolean isMoving() {
@@ -146,17 +176,41 @@ public final class Simulation {
         if (!isMoving() || ++elapsed < ticksPerCell) return;
         elapsed = 0;
         Map<Integer, Direction> continuing = new HashMap<>();
-        bodies.replaceAll((id, body) -> {
+        links.shapes().forEach((id, body) -> {
             Cell from = body.anchor();
-            if (!step.moves().containsKey(from)) return body;
+            if (!step.moves().containsKey(from)) return;
             if (fallDepth.containsKey(id)) {
                 fallDepth.merge(id, 1, Integer::sum);
             } else {
                 continuing.put(id, horizontal.get(id));
             }
-            return body.translated(step.moves());
         });
-        plan(continuing, pulled, false);
+        bodies.replaceAll((id, body) -> body.translated(step.moves()));
+        if (magenta.isEmpty()) {
+            plan(continuing, pulled, false);
+            return;
+        }
+        Connections before = links;
+        links = new Connections(bodies, magenta);
+        if (links.joints().equals(before.joints())) {
+            plan(continuing, pulled, false);
+            return;
+        }
+        var directions = links.combine(before, continuing);
+        var depths = new HashMap<>(fallDepth);
+        fallDepth.clear();
+        depths.forEach((id, depth) -> fallDepth.merge(links.root(id), depth, Math::max));
+        var wet = Set.copyOf(submerged);
+        submerged.clear();
+        wet.forEach(id -> submerged.add(links.root(id)));
+        var carried = new HashMap<Integer, MagneticField.Pull>();
+        pulled.forEach((id, pull) -> {
+            int root = links.root(id);
+            if (directions.get(root) == pull.direction()) {
+                carried.put(root, new MagneticField.Pull(links.root(pull.source()), pull.direction()));
+            }
+        });
+        plan(directions, carried, false);
     }
 
     private void plan(Map<Integer, Direction> impulses, Map<Integer, MagneticField.Pull> previous,
@@ -164,7 +218,7 @@ public final class Simulation {
         Set<Cell> occupied = new HashSet<>();
         bodies.values().forEach(body -> occupied.addAll(body.cells()));
         removeLostBodies(occupied);
-        bodies.forEach((id, body) -> {
+        links.shapes().forEach((id, body) -> {
             if (body.cells().stream().anyMatch(terrain::water)) submerged.add(id);
             if (supported(body, occupied)) fallDepth.remove(id);
             else fallDepth.putIfAbsent(id, 0);
@@ -177,7 +231,7 @@ public final class Simulation {
         previous.keySet().stream().filter(field::mutual).forEach(transit::remove);
         var sliding = new HashMap<>(impulses);
         previous.keySet().forEach(sliding::remove);
-        var scan = MagneticField.scan(terrain, bodies, magnets, excluded, transit, previous);
+        var scan = MagneticField.scan(terrain, bodies, links, magnets, excluded, transit, previous);
         if (!locks.isEmpty() && impulses.isEmpty() && !isMoving() && fallDepth.isEmpty()
                 && scan.equals(field) && field.pulls().keySet().stream().allMatch(field::mutual)) return;
         var directions = combine(sliding, scan, manual);
@@ -187,15 +241,15 @@ public final class Simulation {
         // all newly stopped emitters at once, never in registration order.
         var stopped = new HashSet<Integer>();
         for (int id : impulses.keySet()) {
-            if (magnets.containsKey(id) && bodies.containsKey(id) && !excluded.contains(id)
-                    && !step.moves().containsKey(bodies.get(id).anchor())) stopped.add(id);
+            if (!bodies.containsKey(id) || excluded.contains(id) || step.moves().containsKey(bodies.get(id).anchor())) continue;
+            if (magnets.keySet().stream().anyMatch(part -> links.root(part) == id)) stopped.add(id);
         }
         if (!stopped.isEmpty()) {
             transit.removeAll(stopped);
             stopped.forEach(sliding::remove);
             var stillPulled = new HashMap<>(previous);
             stopped.forEach(stillPulled::remove);
-            scan = MagneticField.scan(terrain, bodies, magnets, excluded, transit, stillPulled);
+            scan = MagneticField.scan(terrain, bodies, links, magnets, excluded, transit, stillPulled);
             directions = combine(sliding, scan, manual);
             step = resolve(occupied, directions);
         }
@@ -210,8 +264,12 @@ public final class Simulation {
             if (directions.get(id) != pull.direction()) continue;
             Cell from = bodies.get(id).anchor();
             if (step.moves().containsKey(from)) active.put(id, pull);
-            Cell to = from.next(pull.direction());
-            if (field.mutual(id) && step.phantoms().contains(to)) permanent.add(to);
+            if (field.mutual(id)) {
+                for (Cell cell : links.shapes().get(id).cells()) {
+                    Cell to = cell.next(pull.direction());
+                    if (step.phantoms().contains(to)) permanent.add(to);
+                }
+            }
         }
         pulled = Map.copyOf(active);
         locks = Set.copyOf(permanent);
@@ -231,7 +289,7 @@ public final class Simulation {
     private StepResult resolve(Set<Cell> occupied, Map<Integer, Direction> directions) {
         Map<Cell, Cell> targets = new LinkedHashMap<>();
         Map<Cell, Cell> owners = new HashMap<>();
-        bodies.forEach((id, body) -> {
+        links.shapes().forEach((id, body) -> {
             boolean falling = fallDepth.containsKey(id);
             if (!falling && (submerged.contains(id) || !directions.containsKey(id))) return;
             for (Cell cell : body.cells()) {
@@ -246,10 +304,16 @@ public final class Simulation {
     private void removeLostBodies(Set<Cell> occupied) {
         Set<Integer> lost = new HashSet<>();
         fallDepth.forEach((id, depth) -> {
-            if (depth >= fallLimit && !supported(bodies.get(id), occupied)) lost.add(id);
+            if (depth >= fallLimit && !supported(links.shapes().get(id), occupied)) lost.add(id);
         });
+        if (lost.isEmpty()) return;
+        bodies.entrySet().removeIf(entry -> {
+            if (!lost.contains(links.root(entry.getKey()))) return false;
+            occupied.removeAll(entry.getValue().cells());
+            return true;
+        });
+        links = new Connections(bodies, magenta);
         for (int id : lost) {
-            occupied.removeAll(bodies.remove(id).cells());
             fallDepth.remove(id);
             submerged.remove(id);
         }

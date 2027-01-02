@@ -35,7 +35,11 @@ public final class Workshop {
                 case "vertical" -> axes.put(id, MagneticField.Axis.Z);
             }
         });
-        return new Simulation(terrain, positions, axes);
+        var magenta = new HashSet<Integer>();
+        for (int id : positions.keySet()) {
+            if (marker(id).type().equals("magenta")) magenta.add(id);
+        }
+        return new Simulation(terrain, positions, axes, magenta);
     }
 
     public void fields(boolean enabled) {
@@ -51,6 +55,8 @@ public final class Workshop {
         history.clear();
     }
 
+    public Set<Connections.Joint> joints() { return simulation.joints(); }
+    public Map<Cell, Integer> phantoms() { return simulation.phantoms(); }
     public Set<Cell> locks() { return simulation.locks(); }
     public Set<MagneticField.Contact> contacts() { return simulation.contacts(); }
     public List<MagneticField.Beam> beams() { return simulation.beams(); }
@@ -61,7 +67,7 @@ public final class Workshop {
     public Marker marker(int id) { return markers.get(id); }
     public double progress() { return simulation.progress(); }
     public Cell target(Cell cell) { return simulation.destinations().getOrDefault(cell, cell); }
-    public boolean wet(int id) { return simulation.submerged().contains(id); }
+    public boolean wet(int id) { return simulation.submerged(id); }
 
     public boolean canAdd(Cell cell) {
         return !moving() && !occupied(cell) && !initial.containsValue(Assembly.of(cell));
@@ -87,16 +93,31 @@ public final class Workshop {
         history.clear();
     }
 
-    public boolean canPush(int id, Direction direction) {
-        if (moving() || !current.containsKey(id) || wet(id) || marker(id).type().equals("cyan")) return false;
+    private Map<Integer, Direction> launch(int id, Direction direction) {
+        if (moving() || !current.containsKey(id) || wet(id) || marker(id).type().equals("cyan")
+                || !simulation.allows(id, direction)) return Map.of();
         Cell cell = current.get(id).cells().getFirst();
-        Cell next = cell.next(direction);
-        return simulation.allows(id, direction) && !terrain.water(cell) && !terrain.solid(cell) && !occupied(next) && !terrain.solid(next);
+        if (terrain.solid(cell) || terrain.water(cell)) return Map.of();
+        Map<Integer, Direction> impulses = new HashMap<>();
+        impulses.put(id, direction);
+        if (marker(id).type().equals("purple")) {
+            for (int other : current.keySet()) {
+                if (marker(other).type().equals("purple") && !wet(other) && simulation.allows(other, direction)) {
+                    impulses.put(other, direction);
+                }
+            }
+        }
+        return impulses;
+    }
+
+    public boolean canPush(int id, Direction direction) {
+        return simulation.canLaunch(id, launch(id, direction));
     }
 
     public boolean push(int id, Direction direction) {
-        if (!canPush(id, direction)) return false;
-        simulation.start(Map.of(id, direction));
+        var impulses = launch(id, direction);
+        if (!simulation.canLaunch(id, impulses)) return false;
+        simulation.start(impulses);
         if (!moving()) return false;
         history.push(current);
         if (history.size() > 128) history.removeLast();
@@ -105,8 +126,9 @@ public final class Workshop {
     }
 
     public void tick() {
-        if (!moving()) return;
+        boolean active = moving();
         simulation.tick();
+        if (!active) return;
         if (simulation.progress() == 0) install(simulation);
     }
 

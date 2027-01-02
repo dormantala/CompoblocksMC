@@ -5,11 +5,9 @@ import com.compoblocks.core.grid.Cell;
 import com.compoblocks.core.grid.MagneticField;
 import java.util.*;
 import org.bukkit.*;
-import org.bukkit.entity.BlockDisplay;
 
 final class MagnetEffects {
     private record Pair(int low, int high) {}
-    private final Map<Cell, BlockDisplay> glass = new HashMap<>();
     private Set<Pair> contacts = Set.of();
     private final World world;
     private int phase;
@@ -17,26 +15,10 @@ final class MagnetEffects {
     MagnetEffects(World world) { this.world = world; }
 
     void close() {
-        glass.values().forEach(BlockDisplay::remove);
-        glass.clear();
         contacts = Set.of();
     }
 
     void render(Workshop board) {
-        glass.entrySet().removeIf(entry -> {
-            if (board.locks().contains(entry.getKey()) && entry.getValue().isValid()) return false;
-            entry.getValue().remove();
-            return true;
-        });
-        for (Cell c : board.locks()) {
-            if (world.isChunkLoaded(c.x() >> 4, c.z() >> 4)) {
-                glass.computeIfAbsent(c, cell -> world.spawn(location(cell), BlockDisplay.class, d -> {
-                    PropView.prepare(d);
-                    d.setBlock(Material.WHITE_STAINED_GLASS.createBlockData());
-                }));
-            }
-        }
-
         Set<Pair> now = new HashSet<>();
         for (var hit : board.contacts()) {
             int a = hit.source(), b = hit.target();

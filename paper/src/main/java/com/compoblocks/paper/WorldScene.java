@@ -17,6 +17,7 @@ final class WorldScene {
     private final class Group implements TerrainView {
         final Workshop board = new Workshop(this);
         final MagnetEffects effects = new MagnetEffects(world);
+        final ContactEffects contacts = new ContactEffects(world);
         final Map<Integer, PropView> views = new HashMap<>();
         final Map<Integer, Double> highlights = new HashMap<>();
 
@@ -38,18 +39,22 @@ final class WorldScene {
             views.values().forEach(PropView::remove);
             views.clear();
             effects.close();
+            contacts.close();
         }
 
         void tick(boolean refresh) {
             highlights.clear();
             if (!board.moving()) {
+                board.tick();
                 if (refresh) board.refresh();
                 return;
             }
             var before = board.bodies();
             board.tick();
-            if (!board.moving()) board.bodies().forEach((id, body) -> {
-                if (!body.equals(before.get(id))) {
+            var heard = new HashSet<Boolean>();
+            board.bodies().forEach((id, body) -> {
+                Cell cell = body.cells().getFirst();
+                if (!body.equals(before.get(id)) && cell.equals(board.target(cell)) && heard.add(board.wet(id))) {
                     sound(body.cells().getFirst(), board.wet(id) ? "entity.generic.splash" : "block.stone.step", 0.85f);
                 }
             });
@@ -57,6 +62,7 @@ final class WorldScene {
 
         void render() {
             effects.render(board);
+            contacts.render(board);
             views.entrySet().removeIf(entry -> {
                 if (board.bodies().containsKey(entry.getKey())) return false;
                 entry.getValue().remove();
@@ -141,7 +147,8 @@ final class WorldScene {
         }
         if (closest == null || !g.board.canPush(id, closest.direction())) return false;
         Cell cell = g.board.bodies().get(id).cells().getFirst();
-        if (closest.gap() > 0.2 && g.solid(cell.next(closest.direction().opposite()))) return false;
+        Cell behind = cell.next(closest.direction().opposite());
+        if (g.solid(behind) || g.board.occupied(behind)) return false;
         if (!push || !closest.touching() || !g.board.push(id, closest.direction())) {
             g.highlights.merge(id, Math.max(0, 1 - closest.gap() / 1.5), Math::max);
             return false;
