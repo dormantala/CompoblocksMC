@@ -23,15 +23,15 @@ public final class Simulation {
     private final Map<Integer, Integer> fallDepth = new HashMap<>();
     private final Map<Cell, Integer> phantoms = new HashMap<>();
     private Map<Integer, Direction> horizontal = Map.of();
-    private Terrain terrain;
+    private TerrainView terrain;
     private StepResult step;
     private int elapsed;
 
-    public Simulation(Terrain terrain, Map<Integer, Assembly> initial) {
+    public Simulation(TerrainView terrain, Map<Integer, Assembly> initial) {
         this(terrain, initial, DEFAULT_TICKS_PER_CELL, DEFAULT_FALL_LIMIT);
     }
 
-    public Simulation(Terrain terrain, Map<Integer, Assembly> initial, int ticksPerCell, int fallLimit) {
+    public Simulation(TerrainView terrain, Map<Integer, Assembly> initial, int ticksPerCell, int fallLimit) {
         if (ticksPerCell < 1 || fallLimit < 1) {
             throw new IllegalArgumentException("Expected positive ticks per cell and fall limit");
         }
@@ -52,16 +52,16 @@ public final class Simulation {
     }
 
     /** Recheck even idle props when an editor removes their support. */
-    public void replaceTerrain(Terrain replacement) {
+    public void replaceTerrain(TerrainView replacement) {
         requireRest();
         applyTerrain(replacement);
     }
 
-    private void applyTerrain(Terrain replacement) {
+    private void applyTerrain(TerrainView replacement) {
         Objects.requireNonNull(replacement);
         for (Assembly body : bodies.values()) {
             for (Cell cell : body.cells()) {
-                if (replacement.solids().contains(cell)) {
+                if (replacement.solid(cell)) {
                     throw new IllegalArgumentException("Solid intersects a body at " + cell);
                 }
             }
@@ -140,7 +140,7 @@ public final class Simulation {
         Map<Cell, Cell> targets = new LinkedHashMap<>();
         Map<Cell, Cell> owners = new HashMap<>();
         bodies.forEach((id, body) -> {
-            if (body.cells().stream().anyMatch(terrain.water()::contains)) submerged.add(id);
+            if (body.cells().stream().anyMatch(terrain::water)) submerged.add(id);
             boolean falling = !supported(body, occupied);
             if (falling) {
                 fallDepth.putIfAbsent(id, 0);
@@ -153,7 +153,7 @@ public final class Simulation {
                 owners.put(cell, body.anchor());
             }
         });
-        step = StepResolver.resolve(cell -> terrain.solids().contains(cell) || occupied.contains(cell),
+        step = StepResolver.resolve(cell -> terrain.solid(cell) || occupied.contains(cell),
                 targets, owners);
         step.phantoms().forEach(cell -> phantoms.put(cell, PHANTOM_TICKS));
     }
@@ -174,7 +174,7 @@ public final class Simulation {
     private boolean supported(Assembly body, Set<Cell> occupied) {
         for (Cell cell : body.cells()) {
             Cell below = cell.below();
-            if (terrain.solids().contains(below) || occupied.contains(below)) return true;
+            if (terrain.solid(below) || occupied.contains(below)) return true;
         }
         return false;
     }

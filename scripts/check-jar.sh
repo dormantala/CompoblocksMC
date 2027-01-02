@@ -3,7 +3,8 @@ set -euo pipefail
 
 jar=paper/target/Compoblocks.jar
 entries=$(unzip -Z1 "$jar")
-for required in plugin.yml com/compoblocks/paper/CompoblocksPlugin.class com/compoblocks/core/grid/StepResolver.class com/compoblocks/core/grid/Simulation.class; do
+for required in plugin.yml com/compoblocks/paper/CompoblocksPlugin.class com/compoblocks/core/grid/StepResolver.class com/compoblocks/core/grid/Simulation.class \
+    com/compoblocks/core/editor/Workshop.class com/compoblocks/paper/Sandbox.class com/compoblocks/paper/Palette.class; do
     if ! grep -Fxq "$required" <<<"$entries"; then
         echo "Missing $required in $jar" >&2
         exit 1

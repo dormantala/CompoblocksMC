@@ -4,13 +4,16 @@ main: com.compoblocks.paper.CompoblocksPlugin
 api-version: '26.2'
 authors: [dormantala]
 description: Двухэтапная головоломка Compoblocks
+softdepend: [WorldEdit, FastAsyncWorldEdit]
 commands:
   compoblocks:
-    description: Показать версию Compoblocks
-    usage: /compoblocks [version]
+    description: Compoblocks — версия и тестовый редактор
+    usage: /compoblocks [version|props|group|reset|undo]
     aliases: [cb]
-    permission: compoblocks.version
 permissions:
   compoblocks.version:
     description: Просмотр версии плагина
     default: true
+  compoblocks.editor:
+    description: Палитра и тестовые группы Compoblocks в строительном мире
+    default: op

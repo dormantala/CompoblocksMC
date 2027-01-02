@@ -1,0 +1,92 @@
+package com.compoblocks.paper;
+
+import com.compoblocks.core.editor.Marker;
+import java.util.*;
+import java.util.stream.Collectors;
+import net.kyori.adventure.text.Component;
+import net.kyori.adventure.text.format.TextColor;
+import net.kyori.adventure.text.format.TextDecoration;
+import org.bukkit.Material;
+import org.bukkit.NamespacedKey;
+import org.bukkit.entity.Player;
+import org.bukkit.inventory.ItemStack;
+import org.bukkit.inventory.meta.WritableBookMeta;
+import org.bukkit.persistence.PersistentDataType;
+import org.bukkit.plugin.Plugin;
+
+final class Templates {
+    private final NamespacedKey key;
+
+    Templates(Plugin plugin) {
+        key = new NamespacedKey(plugin, "template");
+    }
+
+    static int color(String type) {
+        return switch (type.split("_")[0]) {
+            case "orange" -> 0xff932d;
+            case "magenta", "arrow" -> 0xf061df;
+            case "purple", "pulse" -> 0xa579ff;
+            case "cyan", "magnet" -> 0x43efed;
+            case "gem" -> 0x53ff90;
+            default -> 0xffde62;
+        };
+    }
+
+    static String title(String type) {
+        return Arrays.stream(type.split("_")).map(s -> Character.toUpperCase(s.charAt(0)) + s.substring(1))
+                .collect(Collectors.joining(" ")) + (Marker.BLOCKS.contains(type) ? " Block" : "");
+    }
+
+    static Material icon(String type) {
+        return switch (type) {
+            case "arrow" -> Material.MAGENTA_GLAZED_TERRACOTTA;
+            case "pulse_arrow" -> Material.PURPLE_GLAZED_TERRACOTTA;
+            case "magnet_tile" -> Material.LODESTONE;
+            case "gem" -> Material.EMERALD;
+            case "catcher" -> Material.IRON_TRAPDOOR;
+            default -> Material.valueOf(type.toUpperCase(Locale.ROOT).replace("_GOAL", "_STAINED_GLASS")
+                    + (Marker.BLOCKS.contains(type) ? "_CONCRETE" : ""));
+        };
+    }
+
+    static ItemStack item(Material material, String name, int rgb, String... hints) {
+        var item = new ItemStack(material);
+        var meta = item.getItemMeta();
+        meta.displayName(Component.text(name, TextColor.color(rgb)).decoration(TextDecoration.ITALIC, false));
+        meta.lore(Arrays.stream(hints).map(s -> (Component) Component.text(s, TextColor.color(0xdddddd))
+                .decoration(TextDecoration.ITALIC, false)).toList());
+        meta.setEnchantmentGlintOverride(!name.isEmpty());
+        item.setItemMeta(meta);
+        return item;
+    }
+
+    void give(Player player, Marker marker, int count) {
+        var inventory = player.getInventory();
+        int slot = inventory.firstEmpty();
+        if (slot < 0) {
+            player.sendMessage("Освободите один слот в инвентаре.");
+            return;
+        }
+        var stack = item(Material.LECTERN, title(marker.type()), color(marker.type()),
+                "Группа " + marker.group() + " · " + marker.option(),
+                marker.playable() ? "Установите кафедру в режиме Marker или Instant." : "Только Marker в этой сборке.");
+        var meta = stack.getItemMeta();
+        meta.getPersistentDataContainer().set(key, PersistentDataType.STRING, marker.page());
+        stack.setItemMeta(meta);
+        stack.setAmount(count);
+        inventory.setItem(slot, stack);
+    }
+
+    String page(ItemStack item) {
+        if (item.getType() != Material.LECTERN || !item.hasItemMeta()) return null;
+        return item.getItemMeta().getPersistentDataContainer().get(key, PersistentDataType.STRING);
+    }
+
+    static ItemStack book(Marker marker) {
+        var item = new ItemStack(Material.WRITABLE_BOOK);
+        var meta = (WritableBookMeta) item.getItemMeta();
+        meta.addPage(marker.page());
+        item.setItemMeta(meta);
+        return item;
+    }
+}

@@ -1,31 +1,79 @@
 package com.compoblocks.paper;
 
-import java.util.List;
-import java.util.Locale;
-import org.bukkit.command.Command;
-import org.bukkit.command.CommandSender;
-import org.bukkit.command.TabExecutor;
+import com.compoblocks.core.editor.Marker;
+import java.util.*;
+import org.bukkit.command.*;
+import org.bukkit.entity.Player;
 
-final class CompoblocksCommand implements TabExecutor {
-    private final String version;
+record CompoblocksCommand(String version, Sandbox sandbox) implements TabExecutor {
+    private static final String HELP = "/cb props [give <тип>|mode marker|mode instant|inspect|clear], /cb group <номер>, /cb undo, /cb reset";
 
-    CompoblocksCommand(String version) {
-        this.version = version;
-    }
-
-    @Override
     public boolean onCommand(CommandSender sender, Command command, String label, String[] args) {
-        if (args.length == 0 || (args.length == 1 && args[0].equalsIgnoreCase("version"))) {
-            sender.sendMessage("Compoblocks " + version);
-        } else {
-            sender.sendMessage("Использование /" + label + " version");
+        if (args.length == 0 || args[0].equalsIgnoreCase("version")) {
+            if (sender.hasPermission("compoblocks.version")) sender.sendMessage("Compoblocks " + version);
+            if (args.length == 0 && sender.hasPermission(Palette.PERMISSION)) sender.sendMessage(HELP);
+            return true;
+        }
+        if (!(sender instanceof Player p) || !p.hasPermission(Palette.PERMISSION)) {
+            sender.sendMessage("Редактор доступен игроку с правом " + Palette.PERMISSION);
+            return true;
+        }
+        try {
+            execute(p, Arrays.stream(args).map(s -> s.toLowerCase(Locale.ROOT)).toArray(String[]::new));
+        } catch (IllegalArgumentException ex) {
+            p.sendMessage(ex.getMessage());
         }
         return true;
     }
 
-    @Override
+    private void execute(Player p, String[] a) {
+        var settings = sandbox.palette.of(p);
+        if (a[0].equals("group") && a.length == 2) {
+            int group = Integer.parseInt(a[1]);
+            if (group < 1) throw new IllegalArgumentException("Номер группы от 1.");
+            settings.group = group;
+            p.sendMessage("Текущая группа " + group);
+        } else if (a.length == 1 && List.of("undo", "reset").contains(a[0])) {
+            sandbox.control(p, a[0]);
+        } else if (!a[0].equals("props")) {
+            p.sendMessage(HELP);
+        } else if (a.length == 1) {
+            sandbox.palette.open(p);
+        } else if (a.length == 2 && a[1].equals("clear")) {
+            sandbox.control(p, "clear");
+        } else if (a.length == 2 && a[1].equals("inspect")) {
+            sandbox.inspect(p);
+        } else if (a[1].equals("mode") && a.length == 3 && List.of("marker","instant").contains(a[2])) {
+            settings.instant = a[2].equals("instant");
+            p.sendMessage("Режим установки " + a[2] + " · группа " + settings.group);
+        } else if (a[1].equals("give") && a.length >= 3) {
+            String option = "default";
+            if (a.length == 4 && a[3].equals("rotator")) option = "rotator";
+            else if (a.length == 5 && a[3].equals("magnet") && List.of("horizontal","vertical").contains(a[4])) option = a[4];
+            else if (a.length != 3) throw new IllegalArgumentException("Модификатор rotator или magnet horizontal|vertical");
+            sandbox.palette.templates.give(p, new Marker(a[2], settings.group, option), 1);
+        } else p.sendMessage(HELP);
+    }
+
     public List<String> onTabComplete(CommandSender sender, Command command, String alias, String[] args) {
-        return args.length == 1 && "version".startsWith(args[0].toLowerCase(Locale.ROOT))
-                ? List.of("version") : List.of();
+        if (args.length == 0) return List.of();
+        String[] a = Arrays.stream(args).map(s -> s.toLowerCase(Locale.ROOT)).toArray(String[]::new);
+        List<String> options = List.of();
+        if (a.length == 1 && sender.hasPermission("compoblocks.version")) options = List.of("version");
+        if (sender.hasPermission(Palette.PERMISSION)) {
+            if (a.length == 1) options = List.of("version","props","group","undo","reset");
+            else if (a[0].equals("props")) {
+                if (a.length == 2) options = List.of("mode","give","inspect","clear");
+                else if (a.length == 3 && a[1].equals("mode")) options = List.of("instant","marker");
+                else if (a[1].equals("give")) {
+                    if (a.length == 3) options = Palette.TYPES;
+                    else if (Marker.BLOCKS.contains(a[2])) {
+                        if (a.length == 4) options = List.of("rotator","magnet");
+                        if (a.length == 5 && a[3].equals("magnet")) options = List.of("horizontal","vertical");
+                    }
+                }
+            }
+        }
+        return options.stream().filter(s -> s.startsWith(a[a.length - 1])).toList();
     }
 }
