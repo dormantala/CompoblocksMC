@@ -8,6 +8,7 @@ import org.bukkit.entity.Player;
 
 final class WorldScene {
     private final World world;
+    private Map<Cell, Integer> staging = Map.of();
     private final Map<Integer, Group> groups = new TreeMap<>();
 
     WorldScene(World world) { this.world = world; }
@@ -16,6 +17,8 @@ final class WorldScene {
 
     private final class Group implements TerrainView {
         final Workshop board = new Workshop(this);
+        UUID batch;
+        final Map<Cell, FloorPreview> previews = new HashMap<>();
         final MagnetEffects effects = new MagnetEffects(world);
         final ContactEffects contacts = new ContactEffects(world);
         final Map<Integer, PropView> views = new HashMap<>();
@@ -24,6 +27,8 @@ final class WorldScene {
         public boolean solid(Cell c) {
             if (!loaded(c) || c.y() >= world.getMaxHeight()) return true;
             if (c.y() < world.getMinHeight()) return false;
+            Integer pending = staging.get(c);
+            if (pending != null && groups.get(pending) != this) return true;
             for (Group other : groups.values()) {
                 if (other != this && other.board.occupied(c)) return true;
             }
@@ -38,6 +43,7 @@ final class WorldScene {
         void close() {
             views.values().forEach(PropView::remove);
             views.clear();
+            previews.values().forEach(FloorPreview::remove);
             effects.close();
             contacts.close();
         }
@@ -61,6 +67,7 @@ final class WorldScene {
         }
 
         void render() {
+            previews.values().forEach(FloorPreview::render);
             effects.render(board);
             contacts.render(board);
             views.entrySet().removeIf(entry -> {
@@ -98,6 +105,7 @@ final class WorldScene {
         if (occupied(c)) return "Клетка занята блоком или его перемещением.";
         Group g = groups.get(number);
         if (g == null) return null;
+        if (g.batch != null) return "Группа создана через paste. Используйте другую группу или /cb props restore.";
         if (g.board.moving()) return "Группа " + number + " ещё движется. Дождитесь остановки.";
         if (!g.board.canAdd(c)) return "Эта клетка группы " + number + " зарезервирована для Reset.";
         return null;
@@ -111,7 +119,61 @@ final class WorldScene {
         groups.computeIfAbsent(number, n -> new Group()).board.fields(enabled);
     }
 
+    void checkLayout(Map<Cell, Marker> layout) {
+        for (var entry : layout.entrySet()) {
+            int number = entry.getValue().group();
+            Group group = groups.get(number);
+            if (group != null && (group.batch != null || !group.board.empty())) {
+                throw new IllegalArgumentException("Группа " + number + " уже используется. Восстановите её или выберите другой номер в книгах.");
+            }
+            if (occupied(entry.getKey())) throw new IllegalArgumentException("Клетка занята " + entry.getKey());
+        }
+    }
+
+    void paste(UUID owner, Map<Cell, Marker> layout) {
+        checkLayout(layout);
+        Map<Integer, Map<Cell, Marker>> parts = new TreeMap<>();
+        Map<Cell, Integer> reserved = new HashMap<>();
+        try {
+            layout.forEach((cell, marker) -> {
+                Group group = groups.computeIfAbsent(marker.group(), n -> new Group());
+                group.batch = owner;
+                if (Marker.BLOCKS.contains(marker.type())) {
+                    // Rotator keeps the normal colour physics until rotation is implemented.
+                    Marker physical = marker.playable() ? marker : new Marker(marker.type(), marker.group(), "default");
+                    parts.computeIfAbsent(marker.group(), n -> new LinkedHashMap<>()).put(cell, physical);
+                    reserved.put(cell, marker.group());
+                } else {
+                    group.previews.put(cell, new FloorPreview(world, cell, marker));
+                }
+            });
+            staging = reserved;
+            parts.forEach((number, cells) -> groups.get(number).board.addAll(cells));
+        } catch (RuntimeException ex) {
+            endBatch(owner);
+            throw ex;
+        } finally {
+            staging = Map.of();
+        }
+    }
+
+    boolean foreignOccupant(UUID owner, Cell cell) {
+        return groups.values().stream().anyMatch(g -> !owner.equals(g.batch)
+                && (g.board.occupied(cell) || g.previews.containsKey(cell)));
+    }
+
+    void endBatch(UUID owner) {
+        groups.values().removeIf(g -> {
+            if (!owner.equals(g.batch)) return false;
+            g.close();
+            return true;
+        });
+    }
+
     boolean remove(int number) {
+        if (groups.containsKey(number) && groups.get(number).batch != null) {
+            throw new IllegalArgumentException("Это группа paste. Автор может вернуть кафедры через /cb props restore.");
+        }
         Group g = groups.remove(number);
         if (g == null) return false;
         g.close();

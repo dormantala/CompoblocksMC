@@ -7,13 +7,13 @@ for required in plugin.yml com/compoblocks/paper/CompoblocksPlugin.class com/com
     com/compoblocks/core/editor/Workshop.class com/compoblocks/paper/Sandbox.class com/compoblocks/paper/Palette.class \
     com/compoblocks/core/grid/MagneticField.class com/compoblocks/paper/MagnetEffects.class \
     com/compoblocks/core/grid/Connections.class com/compoblocks/paper/ContactEffects.class \
-    com/compoblocks/paper/TemplatePlacement.class; do
+    com/compoblocks/paper/TemplatePlacement.class com/compoblocks/paper/MarkerBatches.class com/compoblocks/paper/WorldEditSelection.class; do
     if ! grep -Fxq "$required" <<<"$entries"; then
         echo "Missing $required in $jar" >&2
         exit 1
     fi
 done
-if grep -Eq '^(org/bukkit/|io/papermc/|org/junit/|net/minecraft/)' <<<"$entries"; then
+if grep -Eq '^(org/bukkit/|io/papermc/|com/sk89q/|org/junit/|net/minecraft/)' <<<"$entries"; then
     echo "Unexpected server or test classes in $jar" >&2
     exit 1
 fi

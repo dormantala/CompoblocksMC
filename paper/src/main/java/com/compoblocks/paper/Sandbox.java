@@ -17,10 +17,12 @@ final class Sandbox implements Listener, Runnable {
     private final Map<World, WorldScene> scenes = new HashMap<>();
     private final Set<UUID> held = new HashSet<>();
     final Palette palette;
+    final MarkerBatches batches;
     private int ticks;
 
     Sandbox(Plugin plugin) {
         this.palette = new Palette(plugin, this);
+        this.batches = new MarkerBatches(plugin, scenes);
     }
 
     int freeGroup(World world) {

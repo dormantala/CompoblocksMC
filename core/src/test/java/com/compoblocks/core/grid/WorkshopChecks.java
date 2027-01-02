@@ -45,6 +45,33 @@ public final class WorkshopChecks {
         check(Contact.facing(at(0), -0.3, 65, 0.5, -90).isEmpty());
         check(Contact.facing(at(0), -0.3, 64, 1.1, -90).isEmpty());
 
+        // Both magnets and the intervening target must exist before a field acts.
+        for (boolean reverse : List.of(true, false)) {
+            var floor = new HashSet<Cell>();
+            for (int x = 0; x <= 6; x++) floor.add(at(x).below());
+            Workshop batch = new Workshop(new Terrain(floor, Set.of()));
+            var pair = new LinkedHashMap<Cell, Marker>();
+            pair.put(at(reverse ? 6 : 0), new Marker("orange", 7, "horizontal"));
+            pair.put(at(reverse ? 0 : 6), new Marker("cyan", 7, "horizontal"));
+            pair.put(at(3), new Marker("purple", 7, "default"));
+            batch.addAll(pair);
+            check(!batch.moving() && batch.bodies().size() == 3 && batch.occupied(at(3)));
+            check(batch.restore(false) && !batch.moving());
+            try {
+                batch.addAll(Map.of(at(1), new Marker("purple", 7, "default"),
+                        at(2), new Marker("cyan", 8, "default")));
+                throw new AssertionError();
+            } catch (IllegalArgumentException expected) { }
+            check(batch.bodies().size() == 3 && !batch.occupied(at(1)));
+        }
+        Workshop rejected = new Workshop(new Terrain(Set.of(at(2)), Set.of()));
+        try {
+            rejected.addAll(Map.of(at(1), new Marker("orange", 1, "default"),
+                    at(2), new Marker("cyan", 1, "default")));
+            throw new AssertionError();
+        } catch (IllegalArgumentException expected) { }
+        check(rejected.empty() && rejected.bodies().isEmpty());
+
         Marker orange = new Marker("orange", 1, "default");
         Marker cyan = new Marker("cyan", 1, "default");
         Set<Cell> walls = new HashSet<>();

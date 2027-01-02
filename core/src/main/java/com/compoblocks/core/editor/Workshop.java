@@ -61,6 +61,7 @@ public final class Workshop {
     public Set<MagneticField.Contact> contacts() { return simulation.contacts(); }
     public List<MagneticField.Beam> beams() { return simulation.beams(); }
 
+    public boolean empty() { return markers.isEmpty(); }
     public boolean occupied(Cell cell) { return occupied.contains(cell); }
     public boolean moving() { return simulation.isMoving(); }
     public Map<Integer, Assembly> bodies() { return current; }
@@ -74,22 +75,32 @@ public final class Workshop {
     }
 
     public void add(Cell cell, Marker marker) {
-        if (!marker.playable() || !canAdd(cell) || (!markers.isEmpty()
-                && marker.group() != markers.get(1).group())) {
-            throw new IllegalArgumentException("Проверьте группу, исходную клетку и тип блока.");
-        }
-        int id = markers.size() + 1;
-        var body = Assembly.of(cell);
+        addAll(Map.of(cell, marker));
+    }
+
+    /** Validate and install a whole layout before the first field scan or gravity step. */
+    public void addAll(Map<Cell, Marker> additions) {
+        if (additions.isEmpty()) return;
+        int group = markers.isEmpty() ? additions.values().iterator().next().group() : marker(1).group();
         var expanded = new HashMap<>(current);
-        expanded.put(id, body);
-        markers.put(id, marker);
+        var added = new LinkedHashMap<Integer, Marker>();
+        int id = markers.size();
+        for (var entry : additions.entrySet()) {
+            Marker marker = entry.getValue();
+            if (!marker.playable() || marker.group() != group || !canAdd(entry.getKey())) {
+                throw new IllegalArgumentException("Проверьте группу, исходную клетку и тип блока " + entry.getKey());
+            }
+            added.put(++id, marker);
+            expanded.put(id, Assembly.of(entry.getKey()));
+        }
+        markers.putAll(added);
         try {
             install(build(expanded));
-        } catch (IllegalArgumentException ex) {
-            markers.remove(id);
+        } catch (RuntimeException ex) {
+            added.keySet().forEach(markers::remove);
             throw ex;
         }
-        initial.put(id, body);
+        added.keySet().forEach(key -> initial.put(key, expanded.get(key)));
         history.clear();
     }
 

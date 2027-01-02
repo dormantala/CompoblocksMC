@@ -5,7 +5,12 @@ import com.compoblocks.core.grid.Cell;
 import java.util.HashMap;
 import java.util.Map;
 import java.util.logging.Level;
+import org.bukkit.Bukkit;
 import org.bukkit.Material;
+import org.bukkit.event.block.Action;
+import org.bukkit.event.block.BlockCanBuildEvent;
+import org.bukkit.event.player.PlayerInteractEvent;
+import java.util.UUID;
 import org.bukkit.World;
 import org.bukkit.block.Block;
 import org.bukkit.block.Lectern;
@@ -27,6 +32,9 @@ final class TemplatePlacement implements Listener {
     private final Map<World, WorldScene> scenes;
     private final Map<Block, BlockPlaceEvent> pending = new HashMap<>();
 
+    private record Before(Block block, BlockData data, int tick) {}
+    private final Map<UUID, Before> before = new HashMap<>();
+
     TemplatePlacement(Plugin plugin, Palette palette, Map<World, WorldScene> scenes) {
         this.plugin = plugin;
         this.palette = palette;
@@ -35,6 +43,39 @@ final class TemplatePlacement implements Listener {
 
     private static Cell cell(Block block) {
         return new Cell(block.getX(), block.getY(), block.getZ());
+    }
+
+    // Some server integrations report the newly placed LECTERN as the old
+    // state. Record the actual target first, without changing build permissions.
+    @EventHandler(priority = EventPriority.MONITOR)
+    public void click(PlayerInteractEvent event) {
+        Block clicked = event.getClickedBlock();
+        if (event.getAction() != Action.RIGHT_CLICK_BLOCK || clicked == null || event.getItem() == null
+                || palette.templates.page(event.getItem()) == null) return;
+        remember(event.getPlayer(), clicked.isReplaceable() ? clicked : clicked.getRelative(event.getBlockFace()));
+    }
+
+    @EventHandler(priority = EventPriority.MONITOR)
+    public void preflight(BlockCanBuildEvent event) {
+        if (event.getPlayer() != null && event.getBlockData().getMaterial() == Material.LECTERN
+                && event.getBlock().getType() != Material.LECTERN) remember(event.getPlayer(), event.getBlock());
+    }
+
+    private void remember(Player player, Block block) {
+        UUID id = player.getUniqueId();
+        Before value = new Before(block, block.getBlockData().clone(), Bukkit.getCurrentTick());
+        before.put(id, value);
+        plugin.getServer().getScheduler().runTask(plugin, () -> before.remove(id, value));
+    }
+
+    private BlockData original(BlockPlaceEvent event) {
+        BlockData reported = event.getBlockReplacedState().getBlockData();
+        if (reported.getMaterial() != Material.LECTERN) return reported.clone();
+        Before value = before.get(event.getPlayer().getUniqueId());
+        if (value != null && value.tick() == Bukkit.getCurrentTick() && value.block().equals(event.getBlockPlaced())) {
+            return value.data().clone();
+        }
+        return null;
     }
 
     @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
@@ -58,9 +99,11 @@ final class TemplatePlacement implements Listener {
                 throw new IllegalArgumentException(Templates.title(marker.type()) + " · " + marker.option()
                         + " доступен только в Marker. Для Instant выберите цветной блок во втором ряду палитры.");
             }
-            var previous = event.getBlockReplacedState();
-            Material type = previous.getBlockData().getMaterial();
-            if (previous instanceof TileState || type.isSolid() || type == Material.WATER || type == Material.LAVA) {
+            BlockData original = original(event);
+            if (original == null) return; // No reliable prior state. Keep the marker.
+            Material type = original.getMaterial();
+            if ((event.getBlockReplacedState() instanceof TileState && event.getBlockReplacedState().getType() != Material.LECTERN)
+                    || type.isSolid() || type == Material.WATER || type == Material.LAVA) {
                 throw new IllegalArgumentException("Instant не может заменить " + type + ". Поставьте кафедру в воздух над полом.");
             }
             String problem = scene == null ? null : scene.placementProblem(cell(block), marker.group());
@@ -86,7 +129,7 @@ final class TemplatePlacement implements Listener {
         if (page == null || !player.hasPermission(Palette.PERMISSION)) return;
         Marker marker = Marker.parse(page);
         boolean instant = palette.of(player).instant && marker.playable();
-        BlockData previous = event.getBlockReplacedState().getBlockData().clone();
+        BlockData previous = original(event);
         pending.put(block, event);
         plugin.getServer().getScheduler().runTask(plugin, () -> {
             if (!pending.remove(block, event) || event.isCancelled() || !event.canBuild()) return;
@@ -108,6 +151,11 @@ final class TemplatePlacement implements Listener {
         ItemStack book = tile.getInventory().getItem(0);
         if (book != null && !book.getType().isAir() && !palette.templates.matches(book, marker)) {
             player.sendMessage("В кафедре другая книга. Книга сохранена, установка пропа отменена.");
+            return;
+        }
+        if (instant && previous == null) {
+            fill(block, marker);
+            player.sendMessage("Нет снимка клетки до установки. Кафедра сохранена для /cb props paste.");
             return;
         }
         if (instant && player.isOnline() && player.hasPermission(Palette.PERMISSION)) {
