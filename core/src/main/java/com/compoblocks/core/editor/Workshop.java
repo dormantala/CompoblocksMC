@@ -37,7 +37,7 @@ public final class Workshop {
         });
         var magenta = new HashSet<Integer>();
         for (int id : positions.keySet()) {
-            if (marker(id).type().equals("magenta")) magenta.add(id);
+            if (marker(id).type().equals("magenta_block")) magenta.add(id);
         }
         return new Simulation(terrain, positions, axes, magenta);
     }
@@ -105,15 +105,15 @@ public final class Workshop {
     }
 
     private Map<Integer, Direction> launch(int id, Direction direction) {
-        if (moving() || !current.containsKey(id) || wet(id) || marker(id).type().equals("cyan")
+        if (moving() || !current.containsKey(id) || wet(id) || marker(id).type().equals("cyan_block")
                 || !simulation.allows(id, direction)) return Map.of();
         Cell cell = current.get(id).cells().getFirst();
         if (terrain.solid(cell) || terrain.water(cell)) return Map.of();
         Map<Integer, Direction> impulses = new HashMap<>();
         impulses.put(id, direction);
-        if (marker(id).type().equals("purple")) {
+        if (marker(id).type().equals("purple_block")) {
             for (int other : current.keySet()) {
-                if (marker(other).type().equals("purple") && !wet(other) && simulation.allows(other, direction)) {
+                if (marker(other).type().equals("purple_block") && !wet(other) && simulation.allows(other, direction)) {
                     impulses.put(other, direction);
                 }
             }

@@ -11,15 +11,22 @@ record CompoblocksCommand(String version, Sandbox sandbox) implements TabExecuto
     public boolean onCommand(CommandSender sender, Command command, String label, String[] args) {
         if (args.length == 0 || args[0].equalsIgnoreCase("version")) {
             if (sender.hasPermission("compoblocks.version")) sender.sendMessage("Compoblocks " + version);
+            if (args.length == 0 && sender.hasPermission("compoblocks.play")) sender.sendMessage("/cb play [номер группы]");
             if (args.length == 0 && sender.hasPermission(Palette.PERMISSION)) sender.sendMessage(HELP);
             return true;
         }
-        if (!(sender instanceof Player p) || !p.hasPermission(Palette.PERMISSION)) {
-            sender.sendMessage("Редактор доступен игроку с правом " + Palette.PERMISSION);
+        if (!(sender instanceof Player p)) {
+            sender.sendMessage("Команда доступна в игре.");
             return true;
         }
         try {
-            execute(p, Arrays.stream(args).map(s -> s.toLowerCase(Locale.ROOT)).toArray(String[]::new));
+            if (args[0].equalsIgnoreCase("play") && p.hasPermission("compoblocks.play")) {
+                sandbox.play(p, args);
+            } else if (p.hasPermission(Palette.PERMISSION) && !args[0].equalsIgnoreCase("play")) {
+                execute(p, Arrays.stream(args).map(s -> s.toLowerCase(Locale.ROOT)).toArray(String[]::new));
+            } else {
+                p.sendMessage("Нет права на эту команду.");
+            }
         } catch (IllegalArgumentException ex) {
             p.sendMessage(ex.getMessage());
         }
@@ -65,16 +72,19 @@ record CompoblocksCommand(String version, Sandbox sandbox) implements TabExecuto
         if (args.length == 0) return List.of();
         String[] a = Arrays.stream(args).map(s -> s.toLowerCase(Locale.ROOT)).toArray(String[]::new);
         List<String> options = List.of();
-        if (a.length == 1 && sender.hasPermission("compoblocks.version")) options = List.of("version");
-        if (sender.hasPermission(Palette.PERMISSION)) {
-            if (a.length == 1) options = List.of("version","props","group","undo","reset");
-            else if (a[0].equals("props")) {
+        if (a.length == 1) {
+            options = new ArrayList<>();
+            if (sender.hasPermission("compoblocks.play")) options.add("play");
+            if (sender.hasPermission("compoblocks.version")) options.add("version");
+            if (sender.hasPermission(Palette.PERMISSION)) options.addAll(List.of("props","group","undo","reset"));
+        } else if (sender.hasPermission(Palette.PERMISSION)) {
+            if (a[0].equals("props")) {
                 if (a.length == 2) options = List.of("mode","give","field","paste","restore","inspect","clear");
                 else if (a.length == 3 && a[1].equals("field")) options = List.of("on","off");
                 else if (a.length == 3 && a[1].equals("mode")) options = List.of("instant","marker");
                 else if (a[1].equals("give")) {
                     if (a.length == 3) options = Palette.TYPES;
-                    else if (Marker.BLOCKS.contains(a[2])) {
+                    else if (Marker.BLOCKS.contains(Marker.canonical(a[2]))) {
                         if (a.length == 4) options = List.of("rotator","magnet");
                         if (a.length == 5 && a[3].equals("magnet")) options = List.of("horizontal","vertical");
                     }

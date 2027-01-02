@@ -15,7 +15,7 @@ import org.bukkit.plugin.Plugin;
 
 final class Palette implements Listener {
     static final String PERMISSION = "compoblocks.editor";
-    static final List<String> TYPES = List.of("cyan", "orange", "magenta", "purple",
+    static final List<String> TYPES = List.of("cyan_block", "orange_block", "magenta_block", "purple_block",
             "cyan_goal", "orange_goal", "magenta_goal", "purple_goal",
             "arrow", "pulse_arrow", "magnet_tile", "catcher", "gem");
     private static final List<Integer> SLOTS = List.of(10,12,14,16,19,21,23,25,28,30,32,34,40);
@@ -71,7 +71,7 @@ final class Palette implements Listener {
                 inv.setItem(SLOTS.get(i), Templates.item(i == 0 ? Templates.icon(type)
                         : i == 3 ? Material.COMPASS : Material.LODESTONE,
                         Templates.title(type) + " · " + LABELS.get(i), Templates.color(type),
-                        i < 3 ? "Marker / Instant" : "Пока только Marker"));
+                        i < 3 ? "Marker / Instant" : "Пока только Marker", "ЛКМ или ПКМ — выдать, Shift — 64"));
             }
             inv.setItem(31, Templates.item(Material.GRAY_STAINED_GLASS_PANE, "Mirror · недоступно", 0xaaaaaa));
             inv.setItem(45, Templates.item(Material.RED_BED, "Назад", 0xffffff));
@@ -95,12 +95,19 @@ final class Palette implements Listener {
         if (e.getView().getTopInventory().getHolder() instanceof Menu) e.setCancelled(true);
     }
 
+    private void issue(Player p, Marker marker, int count) {
+        Bukkit.getScheduler().runTask(plugin, () -> {
+            if (p.isOnline() && p.hasPermission(PERMISSION)) templates.give(p, marker, count);
+        });
+    }
+
     @EventHandler
     public void click(InventoryClickEvent e) {
         if (!(e.getView().getTopInventory().getHolder() instanceof Menu menu)) return;
         e.setCancelled(true);
         if (!(e.getWhoClicked() instanceof Player p) || !p.hasPermission(PERMISSION)
-                || (!e.isLeftClick() && !e.isRightClick())) return;
+                || !Set.of(ClickType.LEFT, ClickType.RIGHT, ClickType.SHIFT_LEFT,
+                           ClickType.SHIFT_RIGHT).contains(e.getClick())) return;
         int slot = e.getRawSlot();
         if (slot < 0 || slot >= 54) return;
         Settings s = of(p);
@@ -113,16 +120,20 @@ final class Palette implements Listener {
             return;
         }
         if (menu.selected != null) {
+            if (slot == 31) {
+                p.sendMessage("Mirror пока в разработке.");
+                return;
+            }
             if (slot == 45) menu.selected = null;
-            else if (index >= 0 && index < 4 && e.isLeftClick()) {
+            else if (index >= 0 && index < 4) {
                 s.last = OPTIONS.get(index);
-                templates.give(p, new Marker(menu.selected, s.group, s.last), count);
+                issue(p, new Marker(menu.selected, s.group, s.last), count);
                 menu.selected = null;
             }
         } else if (index >= 0) {
             String type = TYPES.get(index);
-            if (e.isLeftClick()) templates.give(p, new Marker(type, s.group, "default"), count);
-            else if (index < 4 && e.isShiftClick()) templates.give(p, new Marker(type, s.group, s.last), 1);
+            if (e.isLeftClick()) issue(p, new Marker(type, s.group, "default"), count);
+            else if (index < 4 && e.isShiftClick()) issue(p, new Marker(type, s.group, s.last), 1);
             else if (index < 4) menu.selected = type;
         } else switch (slot) {
             case 45 -> s.instant = !s.instant;

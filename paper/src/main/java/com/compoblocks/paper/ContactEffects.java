@@ -53,30 +53,33 @@ final class ContactEffects {
         }
     }
 
-    void render(Workshop board) {
+    void render(Workshop board, Map<Integer, PropView> views, boolean returning) {
+        var visible = new HashSet<Joint>();
+        for (var edge : board.joints()) {
+            PropView first = views.get(edge.first()), second = views.get(edge.second());
+            if (first == null || second == null) continue;
+            Location a = first.position(), b = second.position();
+            if (a == null || b == null || Math.abs(a.distanceSquared(b) - 1) > .0001) continue;
+            boolean alongX = Math.abs(a.getX() - b.getX()) > .999;
+            if (!alongX && Math.abs(a.getZ() - b.getZ()) < .999) continue;
+            Location center = a.clone().add(b).multiply(.5).add(.5, 0, .5);
+            Seam seam = seams.get(edge);
+            if (seam == null || !seam.line.isValid()) {
+                seam = new Seam(center);
+                seams.put(edge, seam);
+            }
+            seam.draw(center, alongX);
+            visible.add(edge);
+        }
         seams.entrySet().removeIf(entry -> {
-            var edge = entry.getKey();
-            if (board.joints().contains(edge) && entry.getValue().line.isValid()
-                    && visible(board, edge.first()) && visible(board, edge.second())) return false;
+            if (visible.contains(entry.getKey())) return false;
             entry.getValue().line.remove();
             return true;
         });
-        for (var edge : board.joints()) {
-            if (!visible(board, edge.first()) || !visible(board, edge.second())) continue;
-            Cell a = board.bodies().get(edge.first()).cells().getFirst();
-            Cell b = board.bodies().get(edge.second()).cells().getFirst();
-            Cell target = board.target(a);
-            double t = board.progress();
-            Location center = new Location(world, (a.x()+b.x()+1)*.5 + (target.x()-a.x())*t,
-                    a.y() + (target.y()-a.y())*t, (a.z()+b.z()+1)*.5 + (target.z()-a.z())*t);
-            seams.computeIfAbsent(edge, k -> new Seam(center)).draw(center, a.x() != b.x());
-        }
-        renderGlass(board);
-    }
-
-    private boolean visible(Workshop board, int id) {
-        Cell c = board.bodies().get(id).cells().getFirst();
-        return loaded(c) && loaded(board.target(c));
+        if (returning) {
+            glass.values().forEach(BlockDisplay::remove);
+            glass.clear();
+        } else renderGlass(board);
     }
 
     private void renderGlass(Workshop board) {

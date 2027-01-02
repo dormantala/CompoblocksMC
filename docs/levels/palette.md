@@ -2,7 +2,9 @@
 
 Спецификация редактора строительного мира. Для эксперимента достаточно группы. Регистрация уровня не требуется. Палитра автора отделена от инвентаря игрока в [Design](../gameplay/design.md).
 
-## Доступно в 0.5.2
+## Доступно в 0.5.3
+
+Цветные блоки обозначаются `cyan_block`, `orange_block`, `magenta_block` и `purple_block` в меню, подсказках, командах и книгах. Старые обозначения цветов сохраняются при чтении как псевдонимы.
 
 По умолчанию активен Marker. Переключение через нижний левый слот или `/cb props mode instant` и `/cb props mode marker`. Предмет хранит шаблон и, при поддержке сервером, книгу в данных кафедры. На следующем тике Marker восстанавливает недостающую книгу и проверяет наличие страницы и флага has_book. В Instant плагин освобождает слот книги, возвращает заменённый нетвёрдый декор и создаёт проп. Команда `/cb props inspect` проверяет кафедру под прицелом или шаблон в основной руке, если прицел направлен в другое место. Номер задаётся кнопками или командой. Поиск свободной группы учитывает только Instant. Настройки автора сбрасываются при выходе.
 
@@ -19,7 +21,7 @@
 
 ## Два способа начать
 
-**Проверить магнит.** Открыть `/cb props`, выбрать Instant Mode. Нажать ПКМ на Orange Block и выбрать Magnet Horizontal. Взять обычный Cyan Block через ЛКМ. Установить обе кафедры на одной линии в одной группе. В Play проверить притяжение. Выделить тестовые пропы через WorldEdit и убрать их командой `/cb props remove`.
+**Проверить магнит.** Открыть `/cb props`, выбрать Instant Mode. Нажать ПКМ на orange_block и выбрать Magnet Horizontal. Взять обычный cyan_block через ЛКМ. Установить обе кафедры на одной линии в одной группе. В Play проверить притяжение. Выделить тестовые пропы через WorldEdit и убрать их командой `/cb props remove`.
 
 **Собрать схематику.** Выбрать Marker Mode. Расставить кафедры, при необходимости открыть их настройки через Shift + ПКМ. Выделить область, выполнить `/cb props paste` и протестировать. Вернуть исходные кафедры через `/cb props restore` перед сохранением .schem.
 
@@ -30,7 +32,7 @@
 | Ряд | Содержимое |
 | --- | --- |
 | 1 | Object Palette, текущая группа и режим установки |
-| 2 | Cyan Block, Orange Block, Magenta Block, Purple Block |
+| 2 | cyan_block, orange_block, magenta_block, purple_block |
 | 3 | Cyan Goal, Orange Goal, Magenta Goal, Purple Goal под соответствующими цветами |
 | 4 | Arrow, Pulse Arrow, Magnet Tile, Catcher |
 | 5 | Gem и свободные позиции для будущих объектов |
@@ -45,7 +47,7 @@
 | Shift + ЛКМ | Получить 64 одинаковые кафедры |
 | Shift + ПКМ на блоке-пропе | Получить кафедру с последним выбранным модификатором и его ориентацией |
 
-В подменю выбранного цвета доступны Default, Magnet Horizontal, Magnet Vertical и Rotator. Выбор выдаёт готовую кафедру. Mirror помечен как недоступный. Предусмотрены возврат в палитру и закрытие. Для объектов без модификаторов скрыть неприменимые действия.
+В подменю выбранного цвета доступны Default, Magnet Horizontal, Magnet Vertical и Rotator. В подменю ЛКМ и ПКМ выдают одну кафедру, с Shift — 64. Выдача выполняется на следующем тике. Над хотбаром появляются тип, модификатор, группа и количество. Mirror помечен как недоступный. Предусмотрены возврат в палитру и закрытие. Для объектов без модификаторов скрыть неприменимые действия.
 
 ## Группа
 
@@ -58,13 +60,13 @@
 ## Команды выдачи
 
 ```text
-/cb props give orange
-/cb props give cyan
-/cb props give magenta
-/cb props give purple
-/cb props give orange magnet horizontal
-/cb props give purple magnet vertical
-/cb props give cyan rotator
+/cb props give orange_block
+/cb props give cyan_block
+/cb props give magenta_block
+/cb props give purple_block
+/cb props give orange_block magnet horizontal
+/cb props give purple_block magnet vertical
+/cb props give cyan_block rotator
 /cb props give orange_goal
 /cb props give catcher
 /cb props give gem
@@ -76,7 +78,7 @@
 
 Имя предмета окрашено в цвет объекта. Пример описания для группы 3
 
-> **Orange Block**  
+> **orange_block**  
 > Magnet · Horizontal  
 > Группа 3  
 > Категория Block Prop  

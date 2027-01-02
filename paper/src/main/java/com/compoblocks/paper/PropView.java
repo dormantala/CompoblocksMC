@@ -58,9 +58,19 @@ final class PropView {
         previous = null;
     }
 
-    void render(Cell cell, Cell target, double progress, boolean wet, double proximity) {
+    Location position() { return previous; }
+
+    void resetHighlight() { flash = 0; }
+
+    void render(Cell cell, Cell target, double progress, boolean wet, double proximity, Location from, double rewind) {
         Location point = new Location(world, cell.x() + (target.x() - cell.x()) * progress,
                 cell.y() + (target.y() - cell.y()) * progress, cell.z() + (target.z() - cell.z()) * progress);
+        boolean returning = from != null && rewind < 1;
+        if (returning) {
+            point.setX(from.getX() + (cell.x() - from.getX()) * rewind);
+            point.setY(from.getY() + (cell.y() - from.getY()) * rewind);
+            point.setZ(from.getZ() + (cell.z() - from.getZ()) * rewind);
+        }
         if (display == null || !display.isValid()) {
             display = world.spawn(point, BlockDisplay.class, d -> {
                 prepare(d);
@@ -72,8 +82,8 @@ final class PropView {
         } else if (!point.equals(previous)) {
             display.teleport(point);
         }
-        boolean moving = !cell.equals(target);
-        double size = flash > 0 || moving ? 1 : 1 + proximity * 0.045;
+        boolean moving = returning || !cell.equals(target);
+        double size = flash > 0 || moving ? 1 : 1 + Math.min(1, proximity) * 0.10;
         if (scale != size) {
             float offset = (float) ((1 - size) / 2);
             display.setTransformationMatrix(new Matrix4f().translation(offset, offset, offset).scale((float) size));

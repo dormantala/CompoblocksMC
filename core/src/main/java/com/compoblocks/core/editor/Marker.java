@@ -5,11 +5,17 @@ import java.util.Locale;
 import java.util.Set;
 
 public record Marker(String type, int group, String option) {
-    public static final Set<String> BLOCKS = Set.of("orange", "cyan", "purple", "magenta");
+    public static final Set<String> BLOCKS = Set.of("orange_block", "cyan_block", "purple_block", "magenta_block");
     public static final Set<String> FLOOR = Set.of("orange_goal", "cyan_goal", "magenta_goal",
             "purple_goal", "arrow", "pulse_arrow", "magnet_tile", "catcher", "gem");
 
+    /** Keep legacy commands and books readable, but emit only canonical IDs. */
+    public static String canonical(String type) {
+        return BLOCKS.contains(type + "_block") ? type + "_block" : type;
+    }
+
     public Marker {
+        type = canonical(type);
         if (group < 1) throw new IllegalArgumentException("Группа должна быть положительной.");
         if (!BLOCKS.contains(type) && !FLOOR.contains(type)) {
             throw new IllegalArgumentException("Неизвестный тип объекта.");
@@ -25,13 +31,12 @@ public record Marker(String type, int group, String option) {
     }
 
     public String page() {
-        String id = BLOCKS.contains(type) ? type + "_block" : type;
         String suffix = switch (option) {
             case "rotator" -> "\nmodification: rotator";
             case "horizontal", "vertical" -> "\nmodification: magnet\norientation: " + option;
             default -> "";
         };
-        return "[prop]\ntype: " + id + "\ngroup: " + group + suffix;
+        return "[prop]\ntype: " + type + "\ngroup: " + group + suffix;
     }
 
     public static Marker parse(String page) {
@@ -46,7 +51,7 @@ public record Marker(String type, int group, String option) {
                 throw new IllegalArgumentException("Некорректная строка книги " + (i + 1));
             }
         }
-        String type = fields.getOrDefault("type", "").replaceFirst("_block$", "");
+        String type = fields.getOrDefault("type", "");
         String modifier = fields.getOrDefault("modification", "default");
         if (modifier.equals("magnet")) {
             modifier = fields.getOrDefault("orientation", "");

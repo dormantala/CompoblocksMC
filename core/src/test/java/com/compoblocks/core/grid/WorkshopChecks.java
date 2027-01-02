@@ -11,9 +11,15 @@ public final class WorkshopChecks {
     private static Cell at(int x) { return new Cell(x, 64, 0); }
 
     public static void main(String[] args) {
+        check(Marker.BLOCKS.equals(Set.of("orange_block", "cyan_block", "magenta_block", "purple_block")));
         for (String type : Marker.BLOCKS) {
             for (String option : List.of("default","horizontal","vertical","rotator")) {
                 Marker marker = new Marker(type, 3, option);
+                String legacy = type.substring(0, type.length() - "_block".length());
+                check(marker.type().equals(type));
+                check(marker.equals(new Marker(legacy, 3, option)));
+                check(marker.page().lines().toList().get(1).equals("type: " + type));
+                check(marker.equals(Marker.parse(marker.page().replace(type, legacy))));
                 Marker fromItem = Marker.parse(marker.page());
                 check(fromItem.equals(marker));
                 check(fromItem.playable() == !option.equals("rotator"));
@@ -32,6 +38,7 @@ public final class WorkshopChecks {
             check(!marker.playable());
         }
         for (String bad : List.of("hello", "[prop]\ntype: cyan\ngroup: -3",
+                "[prop]\ntype: orange_block_block\ngroup: 1",
                 "[prop]\ntype: orange_block\ngroup: 1\ngroup: 3",
                 "[prop]\ntype: cyan_block\ngroup: 2\nmodification: magnet")) {
             try { Marker.parse(bad); throw new AssertionError(); }

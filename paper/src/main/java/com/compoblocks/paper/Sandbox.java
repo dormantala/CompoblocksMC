@@ -15,6 +15,8 @@ import org.bukkit.plugin.Plugin;
 
 final class Sandbox implements Listener, Runnable {
     private final Map<World, WorldScene> scenes = new HashMap<>();
+    private record Focus(UUID world, int number) {}
+    private final Map<UUID, Focus> focus = new HashMap<>();
     private final Set<UUID> held = new HashSet<>();
     final Palette palette;
     final MarkerBatches batches;
@@ -27,6 +29,23 @@ final class Sandbox implements Listener, Runnable {
 
     int freeGroup(World world) {
         return scenes.containsKey(world) ? scenes.get(world).freeGroup() : 1;
+    }
+
+    void play(Player p, String[] args) {
+        UUID id = p.getUniqueId();
+        if (args.length == 1) {
+            focus.remove(id);
+            p.sendMessage("Управление всеми группами. Подойдите к блоку и нажмите W.");
+            return;
+        }
+        if (args.length != 2 || !args[1].matches("[1-9][0-9]{0,9}") || Long.parseLong(args[1]) > Integer.MAX_VALUE) {
+            throw new IllegalArgumentException("Для выбора группы /cb play <номер>. Для всех групп /cb play.");
+        }
+        int number = Integer.parseInt(args[1]);
+        WorldScene scene = scenes.get(p.getWorld());
+        if (scene == null || !scene.hasGroup(number)) throw new IllegalArgumentException("Такой игровой группы в мире нет.");
+        focus.put(id, new Focus(p.getWorld().getUID(), number));
+        p.sendMessage("Управление группой " + number + ". Вернуться ко всем группам — /cb play.");
     }
 
     void fields(Player p, boolean enabled) {
@@ -85,7 +104,11 @@ final class Sandbox implements Listener, Runnable {
     }
 
     @EventHandler
-    public void quit(PlayerQuitEvent event) { held.remove(event.getPlayer().getUniqueId()); }
+    public void quit(PlayerQuitEvent event) {
+        UUID id = event.getPlayer().getUniqueId();
+        held.remove(id);
+        focus.remove(id);
+    }
 
     @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
     public void unload(WorldUnloadEvent event) {
@@ -98,13 +121,18 @@ final class Sandbox implements Listener, Runnable {
         scenes.forEach((world, scene) -> {
             scene.tick(refresh);
             for (Player p : world.getPlayers()) {
-                if (!p.hasPermission(Palette.PERMISSION) || p.getGameMode() == GameMode.SPECTATOR || p.isDead()) continue;
+                if (!p.hasPermission("compoblocks.play") || p.getGameMode() == GameMode.SPECTATOR || p.isDead()) continue;
                 var input = p.getCurrentInput();
                 UUID id = p.getUniqueId();
                 if (!input.isForward()) held.remove(id);
                 boolean push = input.isForward() && !input.isBackward() && !input.isLeft()
                         && !input.isRight() && !held.contains(id);
-                if (scene.approach(p, palette.of(p).group, push)) held.add(id);
+                Focus choice = focus.get(id);
+                if (choice != null && (!choice.world().equals(world.getUID()) || !scene.hasGroup(choice.number()))) {
+                    focus.remove(id);
+                    choice = null;
+                }
+                if (scene.approach(p, choice == null ? 0 : choice.number(), push)) held.add(id);
             }
             scene.render();
         });

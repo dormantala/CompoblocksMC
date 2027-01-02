@@ -8,9 +8,12 @@ softdepend: [WorldEdit, FastAsyncWorldEdit]
 commands:
   compoblocks:
     description: Compoblocks — версия и тестовый редактор
-    usage: /compoblocks [version|props|group|reset|undo]
+    usage: /compoblocks [play|version|props|group|reset|undo]
     aliases: [cb]
 permissions:
+  compoblocks.play:
+    description: Толчок блоков общих групп и команда play
+    default: true
   compoblocks.version:
     description: Просмотр версии плагина
     default: true

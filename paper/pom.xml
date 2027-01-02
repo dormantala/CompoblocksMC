@@ -4,7 +4,7 @@
     <parent>
         <groupId>com.compoblocks</groupId>
         <artifactId>compoblocks-parent</artifactId>
-        <version>0.5.2-SNAPSHOT</version>
+        <version>0.5.3-SNAPSHOT</version>
     </parent>
     <artifactId>compoblocks-paper</artifactId>
     <repositories>

@@ -7,6 +7,7 @@ import org.bukkit.*;
 import org.bukkit.entity.Player;
 
 final class WorldScene {
+    private static final int RETURN_TICKS = 6;
     private final World world;
     private Map<Cell, Integer> staging = Map.of();
     private final Map<Integer, Group> groups = new TreeMap<>();
@@ -23,6 +24,29 @@ final class WorldScene {
         final ContactEffects contacts = new ContactEffects(world);
         final Map<Integer, PropView> views = new HashMap<>();
         final Map<Integer, Double> highlights = new HashMap<>();
+
+        final Map<Integer, Location> starts = new HashMap<>();
+        final Map<Integer, Location> lost = new HashMap<>();
+        int elapsed = RETURN_TICKS;
+
+        boolean returning() { return elapsed < RETURN_TICKS; }
+
+        void rewind() {
+            effects.close();
+            highlights.clear();
+            starts.clear();
+            board.bodies().forEach((id, body) -> {
+                PropView view = views.get(id);
+                if (view != null) view.resetHighlight();
+                Location last = view != null ? view.position() : lost.get(id);
+                Cell cell = body.cells().getFirst();
+                if (last == null || !world.isChunkLoaded(last.getBlockX() >> 4, last.getBlockZ() >> 4)) return;
+                if (last.getX() != cell.x() || last.getY() != cell.y() || last.getZ() != cell.z()) {
+                    starts.put(id, last.clone());
+                }
+            });
+            elapsed = starts.isEmpty() ? RETURN_TICKS : 0;
+        }
 
         public boolean solid(Cell c) {
             if (!loaded(c) || c.y() >= world.getMaxHeight()) return true;
@@ -50,6 +74,11 @@ final class WorldScene {
 
         void tick(boolean refresh) {
             highlights.clear();
+            if (returning()) {
+                elapsed++;
+                if (!returning()) starts.clear();
+                return;
+            }
             if (!board.moving()) {
                 board.tick();
                 if (refresh) board.refresh();
@@ -68,10 +97,13 @@ final class WorldScene {
 
         void render() {
             previews.values().forEach(FloorPreview::render);
-            effects.render(board);
-            contacts.render(board);
+            double fraction = (double) elapsed / RETURN_TICKS;
+            double eased = fraction * fraction * (3 - 2 * fraction);
+            if (!returning()) effects.render(board);
             views.entrySet().removeIf(entry -> {
                 if (board.bodies().containsKey(entry.getKey())) return false;
+                Location last = entry.getValue().position();
+                if (last != null) lost.put(entry.getKey(), last.clone());
                 entry.getValue().remove();
                 return true;
             });
@@ -82,9 +114,12 @@ final class WorldScene {
                     if (old != null) old.remove();
                     return;
                 }
+                lost.remove(id);
                 views.computeIfAbsent(id, k -> new PropView(world, board.marker(k)))
-                        .render(c, board.target(c), board.progress(), board.wet(id), highlights.getOrDefault(id, 0.0));
+                        .render(c, board.target(c), board.progress(), board.wet(id),
+                                highlights.getOrDefault(id, 0.0), starts.get(id), eased);
             });
+            contacts.render(board, views, returning());
         }
     }
 
@@ -106,7 +141,7 @@ final class WorldScene {
         Group g = groups.get(number);
         if (g == null) return null;
         if (g.batch != null) return "Группа создана через paste. Используйте другую группу или /cb props restore.";
-        if (g.board.moving()) return "Группа " + number + " ещё движется. Дождитесь остановки.";
+        if (g.returning() || g.board.moving()) return "Группа " + number + " ещё движется. Дождитесь остановки.";
         if (!g.board.canAdd(c)) return "Эта клетка группы " + number + " зарезервирована для Reset.";
         return null;
     }
@@ -116,7 +151,9 @@ final class WorldScene {
     }
 
     void fields(int number, boolean enabled) {
-        groups.computeIfAbsent(number, n -> new Group()).board.fields(enabled);
+        Group group = groups.computeIfAbsent(number, n -> new Group());
+        if (group.returning()) throw new IllegalArgumentException("Дождитесь возврата блоков.");
+        group.board.fields(enabled);
     }
 
     void checkLayout(Map<Cell, Marker> layout) {
@@ -185,7 +222,7 @@ final class WorldScene {
         if (g == null) return "В этой группе нет тестовых блоков.";
         try {
             if (!g.board.restore(undo)) return "Нет ходов для отмены.";
-            g.close();
+            g.rewind();
             return (undo ? "Ход отменён. " : "Исходные позиции восстановлены. ") + "Группа " + number;
         } catch (IllegalArgumentException ex) {
             return "Позиция занята или не загружена. История сохранена. " + ex.getMessage();
@@ -197,35 +234,48 @@ final class WorldScene {
     void close() { groups.values().forEach(Group::close); }
     boolean empty() { return groups.isEmpty(); }
 
-    boolean approach(Player player, int number, boolean push) {
+    boolean hasGroup(int number) {
         Group g = groups.get(number);
-        if (g == null || g.board.moving()) return false;
+        return g != null && !g.board.empty();
+    }
+
+    private record Candidate(Group group, int id, Contact face) {}
+
+    boolean approach(Player player, int focus, boolean push) {
         Location pos = player.getLocation();
-        int id = -1;
-        Contact closest = null;
-        for (var entry : g.board.bodies().entrySet()) {
-            Cell c = entry.getValue().cells().getFirst();
-            var face = Contact.facing(c, pos.getX(), pos.getY(), pos.getZ(), pos.getYaw()).orElse(null);
-            if (face != null && (closest == null || face.gap() < closest.gap())) {
-                closest = face;
-                id = entry.getKey();
+        Candidate candidate = null;
+        for (var entry : groups.entrySet()) {
+            Group group = entry.getValue();
+            for (var body : group.board.bodies().entrySet()) {
+                Cell c = body.getValue().cells().getFirst();
+                if (Math.abs(c.x() + .5 - pos.getX()) > 2.31 || Math.abs(c.z() + .5 - pos.getZ()) > 2.31) continue;
+                Contact face = Contact.facing(c, pos.getX(), pos.getY(), pos.getZ(), pos.getYaw()).orElse(null);
+                if (face != null && (candidate == null || face.gap() < candidate.face().gap())) {
+                    candidate = new Candidate(group, body.getKey(), face);
+                }
             }
         }
-        if (closest == null || !g.board.canPush(id, closest.direction())) return false;
+        if (candidate == null) return false;
+        Group g = candidate.group();
+        int id = candidate.id();
+        Contact closest = candidate.face();
+        if ((focus != 0 && groups.get(focus) != g) || g.returning() || !g.board.canPush(id, closest.direction())) return false;
         Cell cell = g.board.bodies().get(id).cells().getFirst();
         Cell behind = cell.next(closest.direction().opposite());
         if (g.solid(behind) || g.board.occupied(behind)) return false;
         if (!push || !closest.touching() || !g.board.push(id, closest.direction())) {
-            g.highlights.merge(id, Math.max(0, 1 - closest.gap() / 1.5), Math::max);
+            g.highlights.merge(id, Math.clamp((1.5 - closest.gap()) / 1.28, 0, 1), Math::max);
             return false;
         }
         g.highlights.clear();
         g.views.computeIfAbsent(id, k -> new PropView(world, g.board.marker(k))).launch();
-        sound(cell, switch (g.board.marker(id).type()) {
-            case "purple" -> "block.amethyst_block.hit";
-            case "magenta" -> "block.slime_block.hit";
-            default -> "block.stone.hit";
-        }, 1.25f);
+        Material voice = switch (g.board.marker(id).type()) {
+            case "purple_block" -> Material.SHROOMLIGHT;
+            case "magenta_block" -> Material.CRIMSON_FUNGUS;
+            default -> Material.STONE;
+        };
+        world.playSound(new Location(world, cell.x()+.5, cell.y()+.5, cell.z()+.5),
+                voice.createBlockData().getSoundGroup().getHitSound(), .75f, voice == Material.STONE ? 1.25f : 1f);
         return true;
     }
 }

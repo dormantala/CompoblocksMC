@@ -38,8 +38,9 @@ final class Templates {
     }
 
     static String title(String type) {
+        if (Marker.BLOCKS.contains(type)) return type;
         return Arrays.stream(type.split("_")).map(s -> Character.toUpperCase(s.charAt(0)) + s.substring(1))
-                .collect(Collectors.joining(" ")) + (Marker.BLOCKS.contains(type) ? " Block" : "");
+                .collect(Collectors.joining(" "));
     }
 
     static Material icon(String type) {
@@ -50,7 +51,7 @@ final class Templates {
             case "gem" -> Material.EMERALD;
             case "catcher" -> Material.IRON_TRAPDOOR;
             default -> Material.valueOf(type.toUpperCase(Locale.ROOT).replace("_GOAL", "_STAINED_GLASS")
-                    + (Marker.BLOCKS.contains(type) ? "_CONCRETE" : ""));
+                    .replace("_BLOCK", "_CONCRETE_POWDER"));
         };
     }
 
@@ -67,11 +68,6 @@ final class Templates {
 
     void give(Player player, Marker marker, int count) {
         var inventory = player.getInventory();
-        int slot = inventory.firstEmpty();
-        if (slot < 0) {
-            player.sendMessage("Освободите один слот в инвентаре.");
-            return;
-        }
         var stack = item(Material.LECTERN, title(marker.type()), color(marker.type()),
                 "Группа " + marker.group() + " · " + marker.option(),
                 marker.playable() ? "Установите кафедру в режиме Marker или Instant." : "Только Marker в этой сборке.");
@@ -97,8 +93,23 @@ final class Templates {
             player.sendMessage("Не удалось сохранить данные шаблона. Кафедра не выдана.");
             return;
         }
+        // Inventory clicks can be rolled back by the client. Only write once
+        // the transaction is complete, and never leave a partial stack behind.
+        int capacity = 0;
+        int maximum = Math.min(stack.getMaxStackSize(), inventory.getMaxStackSize());
+        for (ItemStack existing : inventory.getStorageContents()) {
+            if (existing == null || existing.getType().isAir()) capacity += maximum;
+            else if (existing.isSimilar(stack)) capacity += Math.max(0, maximum - existing.getAmount());
+        }
+        if (capacity < count) {
+            player.sendMessage("Недостаточно места для " + count + " кафедр. Освободите слот.");
+            return;
+        }
         stack.setAmount(count);
-        inventory.setItem(slot, stack);
+        inventory.addItem(stack);
+        player.updateInventory();
+        player.sendActionBar(Component.text(marker.type() + " · " + marker.option()
+                + " · группа " + marker.group() + " ×" + count, TextColor.color(color(marker.type()))));
     }
 
     String page(ItemStack item) {

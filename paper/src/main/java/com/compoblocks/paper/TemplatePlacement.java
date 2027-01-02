@@ -175,7 +175,7 @@ final class TemplatePlacement implements Listener {
                     player.sendMessage("Оставлена кафедра Marker. " + ex.getMessage());
                     return;
                 }
-                if (marker.group() != palette.of(player).group) player.sendMessage("Для управления /cb group " + marker.group());
+                if (marker.group() != palette.of(player).group) player.sendMessage("Для Undo и Reset выберите /cb group " + marker.group());
                 return;
             }
             player.sendMessage(problem + " Оставлена кафедра Marker.");
