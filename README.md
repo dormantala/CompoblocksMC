@@ -9,7 +9,7 @@ Compoblocks — головоломка на квадратной сетке дл
 | Задача | Материалы |
 | --- | --- |
 | Понять игру | [Замысел](docs/GAME_DESIGN.md) · [Термины](docs/TERMINOLOGY.md) |
-| Спроектировать уровень | [Создание](docs/levels/creation.md) · [Данные и схематики](docs/levels/format.md) |
+| Спроектировать уровень | [Палитра и команды](docs/levels/palette.md) · [Создание](docs/levels/creation.md) · [Данные и схематики](docs/levels/format.md) |
 | Проверить правило | [Указатель механик](docs/mechanics/interactions.md) · [Спорные случаи](docs/DECISIONS.md) |
 | Реализовать механику | [Архитектура](docs/ARCHITECTURE.md) · [Сценарии проверки](docs/TESTING.md) · [Работа с проектом](AGENTS.md) |
 | Проследить изменения | [План](ROADMAP.md) · [История](CHANGELOG.md) |
