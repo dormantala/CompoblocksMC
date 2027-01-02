@@ -34,6 +34,12 @@ final class Sandbox implements Listener, Runnable {
         return scenes.containsKey(world) ? scenes.get(world).freeGroup() : 1;
     }
 
+    void fields(Player p, boolean enabled) {
+        int group = palette.of(p).group;
+        scenes.computeIfAbsent(p.getWorld(), WorldScene::new).fields(group, enabled);
+        p.sendMessage("Группа " + group + (enabled ? " · магниты включены" : " · магниты отключены для расстановки"));
+    }
+
     void control(Player p, String action) {
         WorldScene scene = scenes.get(p.getWorld());
         int group = palette.of(p).group;
@@ -64,7 +70,7 @@ final class Sandbox implements Listener, Runnable {
             Marker marker = Marker.parse(page);
             if (palette.of(p).instant && (!event.getBlockReplacedState().getType().isAir()
                     || !marker.playable() || scene != null && !scene.available(cell(block), marker.group()))) {
-                throw new IllegalArgumentException("Instant требует обычный цветной блок, свободное место и группу в покое.");
+                throw new IllegalArgumentException("Instant требует обычный блок или магнит, свободную клетку и группу в покое.");
             }
         } catch (IllegalArgumentException ex) {
             event.setCancelled(true);

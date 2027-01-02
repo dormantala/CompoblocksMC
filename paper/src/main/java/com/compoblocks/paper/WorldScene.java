@@ -16,6 +16,7 @@ final class WorldScene {
 
     private final class Group implements TerrainView {
         final Workshop board = new Workshop(this);
+        final MagnetEffects effects = new MagnetEffects(world);
         final Map<Integer, PropView> views = new HashMap<>();
         final Map<Integer, Double> highlights = new HashMap<>();
 
@@ -36,6 +37,7 @@ final class WorldScene {
         void close() {
             views.values().forEach(PropView::remove);
             views.clear();
+            effects.close();
         }
 
         void tick(boolean refresh) {
@@ -54,6 +56,7 @@ final class WorldScene {
         }
 
         void render() {
+            effects.render(board);
             views.entrySet().removeIf(entry -> {
                 if (board.bodies().containsKey(entry.getKey())) return false;
                 entry.getValue().remove();
@@ -92,6 +95,10 @@ final class WorldScene {
 
     void add(Cell c, Marker marker) {
         groups.computeIfAbsent(marker.group(), n -> new Group()).board.add(c, marker);
+    }
+
+    void fields(int number, boolean enabled) {
+        groups.computeIfAbsent(number, n -> new Group()).board.fields(enabled);
     }
 
     boolean remove(int number) {
@@ -134,7 +141,7 @@ final class WorldScene {
         }
         if (closest == null || !g.board.canPush(id, closest.direction())) return false;
         Cell cell = g.board.bodies().get(id).cells().getFirst();
-        if (closest.gap() > 0.2 && g.solid(cell.next(Direction.values()[(closest.direction().ordinal()+2)%4]))) return false;
+        if (closest.gap() > 0.2 && g.solid(cell.next(closest.direction().opposite()))) return false;
         if (!push || !closest.touching() || !g.board.push(id, closest.direction())) {
             g.highlights.merge(id, Math.max(0, 1 - closest.gap() / 1.5), Math::max);
             return false;

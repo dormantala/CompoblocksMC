@@ -63,7 +63,7 @@ final class Palette implements Listener {
         for (int i = 0; i < 54; i++) inv.setItem(i, filler);
         String mode = settings.instant ? "Instant" : "Marker";
         inv.setItem(4, Templates.item(Material.BOOK, "Группа " + settings.group + " · " + mode, 0xffdd66,
-                "ЛКМ — 1 кафедра, Shift + ЛКМ — 64", "В Instant работают обычные блоки четырёх цветов."));
+                "ЛКМ — 1 кафедра, Shift + ЛКМ — 64", "Instant · обычные блоки и магниты."));
         inv.setItem(53, Templates.item(Material.BARRIER, "Закрыть", 0xff6666));
         if (menu.selected != null) {
             String type = menu.selected;
@@ -71,7 +71,7 @@ final class Palette implements Listener {
                 inv.setItem(SLOTS.get(i), Templates.item(i == 0 ? Templates.icon(type)
                         : i == 3 ? Material.COMPASS : Material.LODESTONE,
                         Templates.title(type) + " · " + LABELS.get(i), Templates.color(type),
-                        i == 0 ? "Marker / Instant" : "Пока только Marker"));
+                        i < 3 ? "Marker / Instant" : "Пока только Marker"));
             }
             inv.setItem(31, Templates.item(Material.GRAY_STAINED_GLASS_PANE, "Mirror · недоступно", 0xaaaaaa));
             inv.setItem(45, Templates.item(Material.RED_BED, "Назад", 0xffffff));

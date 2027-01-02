@@ -11,6 +11,7 @@ final class PropView {
     static final String TAG = "compoblocks.preview";
     private final World world;
     private final Marker marker;
+    private final MagnetBadge badge;
     private BlockDisplay display;
     private Interaction interaction;
     private Shulker support;
@@ -23,9 +24,13 @@ final class PropView {
     PropView(World world, Marker marker) {
         this.world = world;
         this.marker = marker;
+        badge = switch (marker.option()) {
+            case "horizontal", "vertical" -> new MagnetBadge(marker.option().equals("horizontal"));
+            default -> null;
+        };
     }
 
-    private static void prepare(Entity entity) {
+    static void prepare(Entity entity) {
         entity.addScoreboardTag(TAG);
         entity.setPersistent(false);
         entity.setGravity(false);
@@ -47,6 +52,7 @@ final class PropView {
 
     void remove() {
         detach();
+        if (badge != null) badge.remove();
         if (display != null) display.remove();
         display = null;
         previous = null;
@@ -73,6 +79,7 @@ final class PropView {
             display.setTransformationMatrix(new Matrix4f().translation(offset, offset, offset).scale((float) size));
             scale = size;
         }
+        if (badge != null) badge.render(point, (float) size);
         int rgb = flash > 0 ? Templates.color(marker.type()) : proximity > 0 ? 0xffffff : -1;
         if (rgb != glow) {
             display.setGlowing(rgb >= 0);

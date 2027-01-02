@@ -21,7 +21,7 @@ public record Marker(String type, int group, String option) {
     }
 
     public boolean playable() {
-        return BLOCKS.contains(type) && option.equals("default");
+        return BLOCKS.contains(type) && !option.equals("rotator");
     }
 
     public String page() {

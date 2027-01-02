@@ -23,6 +23,10 @@ public final class Simulation {
     private final Map<Integer, Integer> fallDepth = new HashMap<>();
     private final Map<Cell, Integer> phantoms = new HashMap<>();
     private Map<Integer, Direction> horizontal = Map.of();
+    private final Map<Integer, MagneticField.Axis> magnets;
+    private MagneticField.Scan field = MagneticField.EMPTY;
+    private Set<Cell> locks = Set.of();
+    private Map<Integer, MagneticField.Pull> pulled = Map.of();
     private TerrainView terrain;
     private StepResult step;
     private int elapsed;
@@ -32,6 +36,16 @@ public final class Simulation {
     }
 
     public Simulation(TerrainView terrain, Map<Integer, Assembly> initial, int ticksPerCell, int fallLimit) {
+        this(terrain, initial, ticksPerCell, fallLimit, Map.of());
+    }
+
+    public Simulation(TerrainView terrain, Map<Integer, Assembly> initial, Map<Integer, MagneticField.Axis> magnets) {
+        this(terrain, initial, DEFAULT_TICKS_PER_CELL, DEFAULT_FALL_LIMIT, magnets);
+    }
+
+    private Simulation(TerrainView terrain, Map<Integer, Assembly> initial, int ticksPerCell,
+                       int fallLimit, Map<Integer, MagneticField.Axis> magnets) {
+        this.magnets = Map.copyOf(magnets);
         if (ticksPerCell < 1 || fallLimit < 1) {
             throw new IllegalArgumentException("Expected positive ticks per cell and fall limit");
         }
@@ -67,7 +81,7 @@ public final class Simulation {
             }
         }
         terrain = replacement;
-        plan(Map.of());
+        plan(Map.of(), Map.of(), false);
     }
 
     /** A batch is one action. Unknown IDs are errors, submerged targets ignore impulses. */
@@ -77,7 +91,21 @@ public final class Simulation {
         if (!bodies.keySet().containsAll(requested.keySet())) {
             throw new IllegalArgumentException("Unknown assembly");
         }
-        plan(requested);
+        if (requested.entrySet().stream().anyMatch(e -> !allows(e.getKey(), e.getValue()))) return;
+        plan(requested, Map.of(), true);
+    }
+
+    public boolean allows(int id, Direction direction) {
+        var force = field.pulls().get(id);
+        if (force == null || direction.perpendicular(force.direction())) return true;
+        if (direction != force.direction()) return false;
+        return !locks.contains(bodies.get(id).anchor().next(direction));
+    }
+
+    public Set<Cell> locks() { return locks; }
+    public Set<MagneticField.Contact> contacts() { return field.contacts(); }
+    public java.util.List<MagneticField.Beam> beams() {
+        return field.beams().stream().filter(b -> !step.moves().containsKey(b.origin())).toList();
     }
 
     private void requireRest() {
@@ -128,34 +156,90 @@ public final class Simulation {
             }
             return body.translated(step.moves());
         });
-        plan(continuing);
+        plan(continuing, pulled, false);
     }
 
-    private void plan(Map<Integer, Direction> impulses) {
-        horizontal = impulses;
+    private void plan(Map<Integer, Direction> impulses, Map<Integer, MagneticField.Pull> previous,
+                      boolean manual) {
         Set<Cell> occupied = new HashSet<>();
         bodies.values().forEach(body -> occupied.addAll(body.cells()));
         removeLostBodies(occupied);
+        bodies.forEach((id, body) -> {
+            if (body.cells().stream().anyMatch(terrain::water)) submerged.add(id);
+            if (supported(body, occupied)) fallDepth.remove(id);
+            else fallDepth.putIfAbsent(id, 0);
+        });
+        var excluded = new HashSet<>(submerged);
+        excluded.addAll(fallDepth.keySet());
+        var transit = new HashSet<>(impulses.keySet());
+        // A reciprocal pair rechecks both sides together. All other travelling
+        // magnets remain receivers, even on the tick when they turn a corner.
+        previous.keySet().stream().filter(field::mutual).forEach(transit::remove);
+        var sliding = new HashMap<>(impulses);
+        previous.keySet().forEach(sliding::remove);
+        var scan = MagneticField.scan(terrain, bodies, magnets, excluded, transit, previous);
+        if (!locks.isEmpty() && impulses.isEmpty() && !isMoving() && fallDepth.isEmpty()
+                && scan.equals(field) && field.pulls().keySet().stream().allMatch(field::mutual)) return;
+        var directions = combine(sliding, scan, manual);
+        step = resolve(occupied, directions);
 
+        // A blocked arrival can switch on at this very boundary. Re-evaluate
+        // all newly stopped emitters at once, never in registration order.
+        var stopped = new HashSet<Integer>();
+        for (int id : impulses.keySet()) {
+            if (magnets.containsKey(id) && bodies.containsKey(id) && !excluded.contains(id)
+                    && !step.moves().containsKey(bodies.get(id).anchor())) stopped.add(id);
+        }
+        if (!stopped.isEmpty()) {
+            transit.removeAll(stopped);
+            stopped.forEach(sliding::remove);
+            var stillPulled = new HashMap<>(previous);
+            stopped.forEach(stillPulled::remove);
+            scan = MagneticField.scan(terrain, bodies, magnets, excluded, transit, stillPulled);
+            directions = combine(sliding, scan, manual);
+            step = resolve(occupied, directions);
+        }
+
+        field = scan;
+        horizontal = directions;
+        var active = new HashMap<Integer, MagneticField.Pull>();
+        var permanent = new HashSet<Cell>();
+        for (var entry : field.pulls().entrySet()) {
+            int id = entry.getKey();
+            var pull = entry.getValue();
+            if (directions.get(id) != pull.direction()) continue;
+            Cell from = bodies.get(id).anchor();
+            if (step.moves().containsKey(from)) active.put(id, pull);
+            Cell to = from.next(pull.direction());
+            if (field.mutual(id) && step.phantoms().contains(to)) permanent.add(to);
+        }
+        pulled = Map.copyOf(active);
+        locks = Set.copyOf(permanent);
+        for (Cell cell : step.phantoms()) {
+            if (!locks.contains(cell)) phantoms.put(cell, PHANTOM_TICKS);
+        }
+    }
+
+    private Map<Integer, Direction> combine(Map<Integer, Direction> sliding, MagneticField.Scan scan, boolean manual) {
+        var directions = new HashMap<>(sliding);
+        scan.pulls().forEach((id, pull) -> {
+            if (!manual || !sliding.containsKey(id)) directions.put(id, pull.direction());
+        });
+        return directions;
+    }
+
+    private StepResult resolve(Set<Cell> occupied, Map<Integer, Direction> directions) {
         Map<Cell, Cell> targets = new LinkedHashMap<>();
         Map<Cell, Cell> owners = new HashMap<>();
         bodies.forEach((id, body) -> {
-            if (body.cells().stream().anyMatch(terrain::water)) submerged.add(id);
-            boolean falling = !supported(body, occupied);
-            if (falling) {
-                fallDepth.putIfAbsent(id, 0);
-            } else {
-                fallDepth.remove(id);
-                if (submerged.contains(id) || !impulses.containsKey(id)) return;
-            }
+            boolean falling = fallDepth.containsKey(id);
+            if (!falling && (submerged.contains(id) || !directions.containsKey(id))) return;
             for (Cell cell : body.cells()) {
-                targets.put(cell, falling ? cell.below() : cell.next(impulses.get(id)));
+                targets.put(cell, falling ? cell.below() : cell.next(directions.get(id)));
                 owners.put(cell, body.anchor());
             }
         });
-        step = StepResolver.resolve(cell -> terrain.solid(cell) || occupied.contains(cell),
-                targets, owners);
-        step.phantoms().forEach(cell -> phantoms.put(cell, PHANTOM_TICKS));
+        return StepResolver.resolve(cell -> terrain.solid(cell) || occupied.contains(cell), targets, owners);
     }
 
     // Evaluate the whole boundary before removing anything from the snapshot.

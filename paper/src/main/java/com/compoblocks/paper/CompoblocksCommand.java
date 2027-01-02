@@ -6,7 +6,7 @@ import org.bukkit.command.*;
 import org.bukkit.entity.Player;
 
 record CompoblocksCommand(String version, Sandbox sandbox) implements TabExecutor {
-    private static final String HELP = "/cb props [give <тип>|mode marker|mode instant|inspect|clear], /cb group <номер>, /cb undo, /cb reset";
+    private static final String HELP = "/cb props [give <тип>|mode marker|mode instant|field on|field off|inspect|clear], /cb group <номер>, /cb undo, /cb reset";
 
     public boolean onCommand(CommandSender sender, Command command, String label, String[] args) {
         if (args.length == 0 || args[0].equalsIgnoreCase("version")) {
@@ -43,6 +43,8 @@ record CompoblocksCommand(String version, Sandbox sandbox) implements TabExecuto
             sandbox.control(p, "clear");
         } else if (a.length == 2 && a[1].equals("inspect")) {
             sandbox.inspect(p);
+        } else if (a.length == 3 && a[1].equals("field") && List.of("on","off").contains(a[2])) {
+            sandbox.fields(p, a[2].equals("on"));
         } else if (a[1].equals("mode") && a.length == 3 && List.of("marker","instant").contains(a[2])) {
             settings.instant = a[2].equals("instant");
             p.sendMessage("Режим установки " + a[2] + " · группа " + settings.group);
@@ -63,7 +65,8 @@ record CompoblocksCommand(String version, Sandbox sandbox) implements TabExecuto
         if (sender.hasPermission(Palette.PERMISSION)) {
             if (a.length == 1) options = List.of("version","props","group","undo","reset");
             else if (a[0].equals("props")) {
-                if (a.length == 2) options = List.of("mode","give","inspect","clear");
+                if (a.length == 2) options = List.of("mode","give","field","inspect","clear");
+                else if (a.length == 3 && a[1].equals("field")) options = List.of("on","off");
                 else if (a.length == 3 && a[1].equals("mode")) options = List.of("instant","marker");
                 else if (a[1].equals("give")) {
                     if (a.length == 3) options = Palette.TYPES;
